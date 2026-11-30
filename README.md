@@ -29,7 +29,7 @@ into a hardened node ready for Arcane.
 | :--- | :--- | :--- | :--- |
 | `crowclub` | `edge` | Hostinger VPS | Public entry: Traefik, Uptime Kuma, ntfy. Planned: CrowdSec, Pocket ID, public vlog and Bacchat API routes. |
 | `slat` | `primary` | Laptop | Arcane manager, home Traefik, everything with state: Vaultwarden, Radicale, Kavita. Planned: see [Planned stacks](#planned-stacks). |
-| `blackveil` | `stateless` | Old PC + monitor | Apps that can be rebuilt from Git, and the tty1 dashboard. Planned: see [Planned stacks](#planned-stacks). |
+| `blackveil` | `stateless` | Old PC + monitor | Memos and Paperless (for now, see below), the tty1 dashboard. Planned: see [Planned stacks](#planned-stacks). |
 
 ## Repository layout
 
@@ -157,7 +157,10 @@ redeploys it if it is running.
 - **Exposing a home service publicly**: add its hostname to
   `stacks/crowclub/traefik/dynamic/home.yaml`; the edge forwards it over the tailnet to slat:443.
 - **blackveil's services** are routed by slat's Traefik through
-  `stacks/slat/traefik/dynamic/blackveil.yaml`.
+  `stacks/slat/traefik/dynamic/blackveil.yaml`. Exception: Memos and Paperless still
+  publish on `127.0.0.1` and are fronted by Tailscale Serve (`tailscale serve status` on
+  blackveil), at `memos.tail44f27b.ts.net` and `paper.tail44f27b.ts.net`, exactly as before
+  Arcane. Their data stays in `/var/data/services` on blackveil.
 
 Suggested Tailscale policy (tags must exist under `tagOwners` before `bootstrap.sh` can
 advertise them):
@@ -220,7 +223,7 @@ Not in the repo yet; these are the targets from the architecture.
 | :--- | :--- | :--- |
 | crowclub | Edge | CrowdSec, Pocket ID |
 | crowclub | Public | Travel vlog and Bacchat API routes (apps run at home) |
-| slat | Personal | Paperless, Memos |
+| slat | Personal | Paperless, Memos (running on blackveil for now) |
 | slat | Reading | Karakeep, Readeck, Miniflux |
 | slat | Photos and media | Immich, Jellyfin, arr stack |
 | slat | Projects | Bacchat API, Forgejo, n8n |
