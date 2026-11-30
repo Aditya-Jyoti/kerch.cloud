@@ -301,7 +301,9 @@ step_docker() {
   usermod -aG docker "$ADMIN"
   docker network inspect proxy >/dev/null 2>&1 || docker network create proxy >/dev/null
   install -d -m 755 -o "$ADMIN" -g "$ADMIN" "$DATA_PATH"
+  # Arcane (manager and agent) runs as 1000:1000 and stages Git syncs here.
   install -d -m 755 /opt/arcane/projects
+  chown -R 1000:1000 /opt/arcane/projects
   info "docker $(docker version -f '{{.Server.Version}}'), network 'proxy', data at $DATA_PATH"
 }
 

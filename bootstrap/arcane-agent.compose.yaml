@@ -15,6 +15,10 @@ services:
       ARCANE_AGENT_TOKEN: ${ARCANE_AGENT_TOKEN:?}
       # Same path inside and outside, so relative bind mounts resolve on the host.
       ARCANE_PROJECTS_DIRECTORY: /opt/arcane/projects
+      # The agent drops from root to this user (default 65532), which must own
+      # the projects directory to stage Git syncs in it.
+      PUID: "1000"
+      PGID: "1000"
       TZ: Asia/Kolkata
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
