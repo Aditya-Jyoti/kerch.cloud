@@ -16,7 +16,7 @@
 #   --ssh-key-file PATH      authorized_keys, or keep the user's existing ones)
 #   --ts-authkey KEY       Tailscale auth key (default: print a login URL and wait)
 #   --ts-tags TAGS         Tailscale tags to advertise (default: tag:edge for edge)
-#   --manager-url URL      Arcane manager URL for agents (e.g. https://arcane.p.kerch.cloud)
+#   --manager-url URL      Arcane manager URL for agents (e.g. https://docker.p.kerch.cloud)
 #   --agent-token TOKEN    Arcane enrollment token for agents
 #   --dashboard            stateless only: kiosk TUI dashboard on the local monitor
 #   --only STEPS           run only these comma-separated steps
@@ -321,7 +321,7 @@ step_arcane() {
     printf 'TAILSCALE_IP=%s\nDOMAIN=%s\nARCANE_ENCRYPTION_KEY=%s\n' "$ip" "${domain:-kerch.cloud}" "$key" \
       | write_if_changed /opt/arcane/.env 0600 || true
     docker compose -f /opt/arcane/compose.yaml --project-directory /opt/arcane up -d --pull always
-    info "Arcane: http://$ip:3552 (later https://arcane.p.${domain:-kerch.cloud})"
+    info "Arcane: http://$ip:3552 (later https://docker.p.${domain:-kerch.cloud})"
     # The image is distroless (no shell for docker exec), so read the volume.
     local pw=/var/lib/docker/volumes/arcane_arcane-data/_data/initial-admin-password
     timeout 30 sh -c "until [ -f $pw ]; do sleep 1; done" || true
