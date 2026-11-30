@@ -3,9 +3,10 @@
 #
 # Reachable two ways, both tailnet-only:
 #   - http://<tailscale-ip>:3552        first login, and before Traefik exists
-#   - https://arcane.<DOMAIN>           once the home Traefik stack is deployed
-# Agents on other nodes connect to the HTTPS URL, because the edge may only
-# reach home on :443.
+#   - https://arcane.p.<DOMAIN>         once the home Traefik stack is deployed
+# Agents on other nodes connect to :3552 directly. The edge may reach slat on
+# :8080 (public entrypoint) and :3552 only, so the agent cannot use the HTTPS
+# URL until it moves behind Traefik (see README "Hostnames").
 services:
   arcane:
     image: ghcr.io/getarcaneapp/manager:latest
@@ -15,7 +16,7 @@ services:
     ports:
       - "${TAILSCALE_IP:?}:3552:3552"
     environment:
-      ARCANE_APP_URL: https://arcane.${DOMAIN:?}
+      ARCANE_APP_URL: https://arcane.p.${DOMAIN:-kerch.cloud}
       ARCANE_ENCRYPTION_KEY: ${ARCANE_ENCRYPTION_KEY:?}
       # Same path inside and outside the container, so relative bind mounts
       # in synced stacks (./dynamic etc.) resolve on the host.
@@ -31,7 +32,8 @@ services:
       - proxy
     labels:
       - traefik.enable=true
-      - traefik.http.routers.arcane.rule=Host(`arcane.${DOMAIN:?}`)
+      - traefik.http.routers.arcane.rule=Host(`arcane.p.${DOMAIN:-kerch.cloud}`)
+      - traefik.http.routers.arcane.entrypoints=private
       - traefik.http.services.arcane.loadbalancer.server.port=3552
 
 volumes:

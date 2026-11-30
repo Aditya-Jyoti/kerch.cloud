@@ -7,8 +7,8 @@
 # http:
 #   routers:
 #     glance:
-#       rule: Host(`glance.{{ env "DOMAIN" }}`)
-#       entryPoints: [websecure]
+#       rule: Host(`glance.p.{{ env "DOMAIN" }}`)
+#       entryPoints: [private]
 #       service: glance
 #   services:
 #     glance:

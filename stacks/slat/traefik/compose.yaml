@@ -1,11 +1,17 @@
-# Home reverse proxy (slat, primary node). Private: listens on the Tailscale IP
-# only, so it is reachable from your devices and from the edge (:443 per ACL),
-# never from the LAN or the internet.
+# Home reverse proxy (slat, primary node). Listens on the Tailscale IP only,
+# never on the LAN or the internet. Two entrypoints:
+#   private  :443   HTTPS for <svc>.p.<DOMAIN>, from your devices on the tailnet
+#   public   :8080  plain HTTP for <svc>.<DOMAIN>, only from the edge (crowclub),
+#                   which terminates public TLS; the hop is encrypted by WireGuard
+#                   and the Tailscale ACL lets the edge reach :8080 only.
 #
-# Certificates: Let's Encrypt via DNS-01, because nothing public can reach this
-# box for an HTTP challenge. Set ACME_DNS_PROVIDER to your DNS host's lego code
-# (cloudflare, porkbun, hetzner, ...) and that provider's credentials as extra
-# variables on this project in Arcane (e.g. CF_DNS_API_TOKEN for cloudflare).
+# Every router must set its entrypoints: a router without one is attached to
+# both, which would make a private service reachable from the edge.
+#
+# Certificates (private only): Let's Encrypt via DNS-01, because nothing public
+# can reach this box for an HTTP challenge. One wildcard for *.p.<DOMAIN>. Set ACME_DNS_PROVIDER to your DNS host's lego code
+# (hostinger, cloudflare, ...) and that provider's credentials as extra
+# variables on this project in Arcane (HOSTINGER_API_TOKEN for hostinger).
 # See .env.example.
 #
 # Arcane: sync with "Sync Files" on, so ./dynamic is copied next to this file.
@@ -26,13 +32,22 @@ services:
       - "--providers.file.directory=/etc/traefik/dynamic"
       - "--providers.file.watch=true"
 
-      - "--entryPoints.websecure.address=:443"
-      - "--entryPoints.websecure.http.tls.certResolver=letsencrypt"
-      - "--entryPoints.websecure.http.tls.domains[0].main=${DOMAIN:?}"
-      - "--entryPoints.websecure.http.tls.domains[0].sans=*.${DOMAIN:?}"
-      - "--entryPoints.websecure.transport.respondingTimeouts.readTimeout=0"
-      - "--entryPoints.websecure.transport.respondingTimeouts.writeTimeout=0"
-      - "--entryPoints.websecure.transport.respondingTimeouts.idleTimeout=0"
+      # Private: tailnet devices, *.p.<DOMAIN>
+      - "--entryPoints.private.address=:443"
+      - "--entryPoints.private.http.tls.certResolver=letsencrypt"
+      - "--entryPoints.private.http.tls.domains[0].main=p.${DOMAIN:-kerch.cloud}"
+      - "--entryPoints.private.http.tls.domains[0].sans=*.p.${DOMAIN:-kerch.cloud}"
+      - "--entryPoints.private.transport.respondingTimeouts.readTimeout=0"
+      - "--entryPoints.private.transport.respondingTimeouts.writeTimeout=0"
+      - "--entryPoints.private.transport.respondingTimeouts.idleTimeout=0"
+
+      # Public: plain HTTP from the edge only. Trust its X-Forwarded-* headers
+      # so apps see the real client IP (crowclub's Tailscale IP).
+      - "--entryPoints.public.address=:8080"
+      - "--entryPoints.public.forwardedHeaders.trustedIPs=100.94.215.29"
+      - "--entryPoints.public.transport.respondingTimeouts.readTimeout=0"
+      - "--entryPoints.public.transport.respondingTimeouts.writeTimeout=0"
+      - "--entryPoints.public.transport.respondingTimeouts.idleTimeout=0"
 
       - "--certificatesresolvers.letsencrypt.acme.email=${EMAIL:?}"
       - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
@@ -44,6 +59,7 @@ services:
     # to 0.0.0.0 would expose this on the LAN.
     ports:
       - "${TAILSCALE_IP:?}:443:443"
+      - "${TAILSCALE_IP:?}:8080:8080"
 
     # Passes the DNS provider credentials (and DOMAIN for ./dynamic templates).
     env_file:
@@ -60,8 +76,8 @@ services:
 
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.traefik.rule=Host(`proxy.home.${DOMAIN:?}`)"
-      - "traefik.http.routers.traefik.entrypoints=websecure"
+      - "traefik.http.routers.traefik.rule=Host(`proxy.p.${DOMAIN:-kerch.cloud}`)"
+      - "traefik.http.routers.traefik.entrypoints=private"
       - "traefik.http.routers.traefik.service=api@internal"
 
 volumes:

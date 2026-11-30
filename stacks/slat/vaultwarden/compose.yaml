@@ -4,7 +4,7 @@ services:
     container_name: vaultwarden
     restart: unless-stopped
     environment:
-      DOMAIN: https://pw.${DOMAIN:?}
+      DOMAIN: https://pw.p.${DOMAIN:-kerch.cloud}
       SIGNUPS_ALLOWED: "false"
     volumes:
       - ${DATA_PATH:?}/vaultwarden/data:/data/
@@ -12,8 +12,13 @@ services:
       - proxy
     labels:
       - traefik.enable=true
-      - traefik.http.routers.vaultwarden.rule=Host(`pw.${DOMAIN:?}`)
-      - traefik.http.routers.vaultwarden.entrypoints=websecure
+      # Private only. To also publish a service on the internet, add a second
+      # router on the public entrypoint (plain HTTP, no TLS: the edge
+      # terminates it) and add its host to stacks/crowclub/traefik/dynamic/home.yaml:
+      #   traefik.http.routers.<name>-public.rule=Host(`<name>.${DOMAIN:-kerch.cloud}`)
+      #   traefik.http.routers.<name>-public.entrypoints=public
+      - traefik.http.routers.vaultwarden.rule=Host(`pw.p.${DOMAIN:-kerch.cloud}`)
+      - traefik.http.routers.vaultwarden.entrypoints=private
 
 networks:
   proxy:

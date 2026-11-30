@@ -14,7 +14,8 @@ services:
       - proxy
     labels:
       - traefik.enable=true
-      - traefik.http.routers.kavita.rule=Host(`read.${DOMAIN:?}`)
+      - traefik.http.routers.kavita.rule=Host(`read.p.${DOMAIN:-kerch.cloud}`)
+      - traefik.http.routers.kavita.entrypoints=private
       - traefik.http.services.kavita.loadbalancer.server.port=5000
 
 networks:

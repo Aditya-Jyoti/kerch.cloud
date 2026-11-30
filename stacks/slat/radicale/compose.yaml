@@ -8,7 +8,8 @@ services:
     restart: unless-stopped
     labels:
       - traefik.enable=true
-      - traefik.http.routers.radicale.rule=Host(`caldav-server.${DOMAIN:?}`)
+      - traefik.http.routers.radicale.rule=Host(`caldav-server.p.${DOMAIN:-kerch.cloud}`)
+      - traefik.http.routers.radicale.entrypoints=private
     networks:
       - proxy
 
