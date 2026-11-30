@@ -111,7 +111,7 @@ step_base() {
   apt_install "${BASE_PACKAGES[@]}"
   grep -qx /usr/bin/fish /etc/shells || echo /usr/bin/fish >>/etc/shells
 
-  # ctop, like the old ansible tools role
+  # ctop
   if [ ! -x /usr/local/bin/ctop ]; then
     local tag
     tag=$(curl -fsSL https://api.github.com/repos/bcicen/ctop/releases/latest | jq -r .tag_name)
@@ -206,7 +206,7 @@ EOF
   fi
   sysctl --system >/dev/null
 
-  # quiet logins, like the old ansible tools role
+  # quiet logins
   [ -d /etc/update-motd.d ] && chmod -x /etc/update-motd.d/* 2>/dev/null || true
   : >/etc/motd
   info "hostname $HOSTNAME_NEW, timezone $TIMEZONE, journal $journal_max"

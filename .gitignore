@@ -2,7 +2,3 @@
 .env
 .env.*
 !.env.example
-
-# left over from the ansible era
-.vagrant/
-.vault_pass
