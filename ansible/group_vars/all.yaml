@@ -41,6 +41,8 @@ services:
     enabled: true
   - name: openwebui
     enabled: true
+  - name: actualbudget
+    enabled: true
   - name: firefly
     enabled: false
   - name: crafty

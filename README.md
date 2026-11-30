@@ -89,7 +89,6 @@ The split exists because phase 1 needs root (the only account that exists on a f
 | `apt_tools`            | List of CLI tools installed via apt (fish, btop, htop, tmux, jq, etc).            |
 | `onedrive_backup_path` | Folder name created in OneDrive root for backups.                                 |
 | `backup_schedule`      | systemd `OnCalendar` time for the nightly backup (server-local time).             |
-| `backup_exclude_paths` | Glob patterns excluded from the backup sync (e.g. raw `pgdata` covered by dumps). |
 | `services`             | List of services with an `enabled` flag. Toggle a service off to stop it.         |
 
 ### Secrets — `group_vars/secrets.yaml` (Ansible Vault)
