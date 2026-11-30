@@ -8,5 +8,15 @@
     "autoSync": true,
     "syncInterval": 5,
     "syncDirectory": true
+  },
+  {
+    "syncName": "crowclub-pocket-id",
+    "projectName": "pocket-id",
+    "gitRepo": "kerch.cloud",
+    "branch": "main",
+    "dockerComposePath": "stacks/crowclub/pocket-id/compose.yaml",
+    "autoSync": true,
+    "syncInterval": 5,
+    "syncDirectory": true
   }
 ]
