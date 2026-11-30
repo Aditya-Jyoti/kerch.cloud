@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Omrin node bootstrap: takes a fresh Debian 13 box to a hardened Docker host
+# kerch.cloud node bootstrap: takes a fresh Debian 13 box to a hardened Docker host
 # on the tailnet, managed by Arcane. Safe to re-run; every step is idempotent.
 #
 # Run as root from a checkout of this repo on the node:
@@ -16,7 +16,7 @@
 #   --ssh-key-file PATH      authorized_keys, or keep the user's existing ones)
 #   --ts-authkey KEY       Tailscale auth key (default: print a login URL and wait)
 #   --ts-tags TAGS         Tailscale tags to advertise (default: tag:edge for edge)
-#   --manager-url URL      Arcane manager URL for agents (e.g. https://arcane.omrin.in)
+#   --manager-url URL      Arcane manager URL for agents (e.g. https://arcane.kerch.cloud)
 #   --agent-token TOKEN    Arcane enrollment token for agents
 #   --dashboard            stateless only: kiosk TUI dashboard on the local monitor
 #   --only STEPS           run only these comma-separated steps
@@ -34,7 +34,7 @@ ASSETS="$REPO_DIR/bootstrap"
 ROLE="" HOSTNAME_NEW="" ADMIN=aditya SSH_KEY="" TS_AUTHKEY="" TS_TAGS=""
 MANAGER_URL="" AGENT_TOKEN="" DASHBOARD=0 ONLY="" SKIP="" YES=0
 TIMEZONE=Asia/Kolkata
-DATA_PATH=/data/omrin
+DATA_PATH=/data/kerch
 NODESTAT_PORT=9123
 
 BASE_PACKAGES=(sudo ca-certificates curl wget gnupg openssl git jq unzip rsync tree htop btop
@@ -316,10 +316,10 @@ step_arcane() {
     key=$(sed -n 's/^ARCANE_ENCRYPTION_KEY=//p' /opt/arcane/.env 2>/dev/null || true)
     [ -n "$key" ] || key=$(openssl rand -hex 32)
     domain=$(sed -n 's/^DOMAIN=//p' /opt/arcane/.env 2>/dev/null || true)
-    printf 'TAILSCALE_IP=%s\nDOMAIN=%s\nARCANE_ENCRYPTION_KEY=%s\n' "$ip" "${domain:-omrin.in}" "$key" \
+    printf 'TAILSCALE_IP=%s\nDOMAIN=%s\nARCANE_ENCRYPTION_KEY=%s\n' "$ip" "${domain:-kerch.cloud}" "$key" \
       | write_if_changed /opt/arcane/.env 0600 || true
     docker compose -f /opt/arcane/compose.yaml --project-directory /opt/arcane up -d --pull always
-    info "Arcane: http://$ip:3552 (later https://arcane.${domain:-omrin.in})"
+    info "Arcane: http://$ip:3552 (later https://arcane.${domain:-kerch.cloud})"
     sleep 5
     if docker exec arcane test -f /app/data/initial-admin-password 2>/dev/null; then
       info "first login: user 'arcane', password: $(docker exec arcane cat /app/data/initial-admin-password)"
@@ -389,18 +389,18 @@ step_backup() {
   log "backup: nightly restic to OneDrive"
   apt_install restic
   command -v rclone >/dev/null || curl -fsSL https://rclone.org/install.sh | bash >/dev/null
-  install -d -m 700 /etc/omrin
-  install -m 750 "$ASSETS/omrin-backup.sh" /usr/local/sbin/omrin-backup
-  if [ ! -s /etc/omrin/restic-password ]; then
-    openssl rand -base64 32 >/etc/omrin/restic-password
-    chmod 600 /etc/omrin/restic-password
-    warn "generated /etc/omrin/restic-password. Store a copy in Vaultwarden: without it the backups cannot be restored."
+  install -d -m 700 /etc/kerch
+  install -m 750 "$ASSETS/kerch-backup.sh" /usr/local/sbin/kerch-backup
+  if [ ! -s /etc/kerch/restic-password ]; then
+    openssl rand -base64 32 >/etc/kerch/restic-password
+    chmod 600 /etc/kerch/restic-password
+    warn "generated /etc/kerch/restic-password. Store a copy in Vaultwarden: without it the backups cannot be restored."
   fi
-  [ -f /etc/omrin/backup.env ] || write_if_changed /etc/omrin/backup.env 0600 <<EOF || true
-# Settings for /usr/local/sbin/omrin-backup (written once by bootstrap.sh; edit freely)
-RESTIC_REPOSITORY=rclone:onedrive:Omrin-Backups/restic-$HOSTNAME_NEW
-RESTIC_PASSWORD_FILE=/etc/omrin/restic-password
-RCLONE_CONFIG=/etc/omrin/rclone.conf
+  [ -f /etc/kerch/backup.env ] || write_if_changed /etc/kerch/backup.env 0600 <<EOF || true
+# Settings for /usr/local/sbin/kerch-backup (written once by bootstrap.sh; edit freely)
+RESTIC_REPOSITORY=rclone:onedrive:kerch-backups/restic-$HOSTNAME_NEW
+RESTIC_PASSWORD_FILE=/etc/kerch/restic-password
+RCLONE_CONFIG=/etc/kerch/rclone.conf
 # Space-separated. Compose stacks are in git; this is the data they create.
 BACKUP_PATHS="$DATA_PATH /opt/arcane /var/lib/docker/volumes"
 BACKUP_EXCLUDES="*.tmp */cache/* */pgdata/*"
@@ -410,21 +410,21 @@ KEEP_MONTHLY=6
 # ntfy topic URL for start/success/failure notifications (empty = off)
 NTFY_URL=
 EOF
-  write_if_changed /etc/systemd/system/omrin-backup.service 0644 <<'EOF' || true
+  write_if_changed /etc/systemd/system/kerch-backup.service 0644 <<'EOF' || true
 [Unit]
-Description=Omrin restic backup to OneDrive
+Description=kerch.cloud restic backup to OneDrive
 After=network-online.target docker.service
 Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/omrin-backup
+ExecStart=/usr/local/sbin/kerch-backup
 Nice=10
 IOSchedulingClass=idle
 EOF
-  write_if_changed /etc/systemd/system/omrin-backup.timer 0644 <<'EOF' || true
+  write_if_changed /etc/systemd/system/kerch-backup.timer 0644 <<'EOF' || true
 [Unit]
-Description=Nightly Omrin backup
+Description=Nightly kerch.cloud backup
 
 [Timer]
 OnCalendar=*-*-* 03:00
@@ -435,13 +435,13 @@ RandomizedDelaySec=600
 WantedBy=timers.target
 EOF
   systemctl daemon-reload
-  if [ -s /etc/omrin/rclone.conf ]; then
-    systemctl enable --now omrin-backup.timer >/dev/null 2>&1
-    info "timer enabled: $(systemctl show -p NextElapseUSecRealtime --value omrin-backup.timer 2>/dev/null)"
+  if [ -s /etc/kerch/rclone.conf ]; then
+    systemctl enable --now kerch-backup.timer >/dev/null 2>&1
+    info "timer enabled: $(systemctl show -p NextElapseUSecRealtime --value kerch-backup.timer 2>/dev/null)"
   else
     warn "timer not enabled yet: no OneDrive remote. On a machine with a browser run"
     warn "  rclone config   (new remote named 'onedrive', type onedrive)"
-    warn "copy the resulting rclone.conf to /etc/omrin/rclone.conf here, then re-run with --only backup"
+    warn "copy the resulting rclone.conf to /etc/kerch/rclone.conf here, then re-run with --only backup"
   fi
 }
 

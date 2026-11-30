@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Nightly restic backup of the primary node's stateful data to OneDrive.
-# Installed by bootstrap.sh as /usr/local/sbin/omrin-backup and run as root by
-# omrin-backup.timer, so it can read files owned by any container UID.
+# Installed by bootstrap.sh as /usr/local/sbin/kerch-backup and run as root by
+# kerch-backup.timer, so it can read files owned by any container UID.
 #
-# Settings live in /etc/omrin/backup.env (see bootstrap.sh). restic talks to
+# Settings live in /etc/kerch/backup.env (see bootstrap.sh). restic talks to
 # OneDrive through rclone, using the [onedrive] remote in RCLONE_CONFIG.
 set -uo pipefail
 
-ENV_FILE=/etc/omrin/backup.env
+ENV_FILE=/etc/kerch/backup.env
 # shellcheck source=/dev/null
 . "$ENV_FILE"
 
