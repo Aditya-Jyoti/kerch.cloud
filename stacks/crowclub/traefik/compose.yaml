@@ -2,7 +2,7 @@
 # - Terminates public TLS for everything on the internet (Let's Encrypt, HTTP-01).
 # - Routes to containers on this box via Docker labels.
 # - Routes to services at home through the tailnet, using the files in ./dynamic
-#   (home only accepts slat:8080 from the edge, see README "Hostnames").
+#   (home only accepts slat:8080 from the edge, per the Tailscale ACL).
 # Arcane: sync with "Sync Files" on, so ./dynamic is copied next to this file.
 services:
   traefik:

@@ -307,7 +307,8 @@ def is_bad(c):
 def short_status(st):
     return st.replace("Up ", "up ").replace("About ", "~").replace(" seconds", "s") \
         .replace(" minutes", "m").replace(" hours", "h").replace(" days", "d").replace(" weeks", "w") \
-        .replace("an hour", "1h").replace("a minute", "1m")
+        .replace("an hour", "1h").replace("a minute", "1m") \
+        .replace(" (healthy)", " ✓").replace("(health: starting)", "(starting)")
 
 
 def dot_for(c):
@@ -320,11 +321,14 @@ def dot_for(c):
     return Text("●", style="green"), ""
 
 
-def entries(state):
+def entries(state, only=None):
     """Group containers by (node, compose project). Returns list of display blocks,
-    each a list of rows: ("group", node, project, members) / ("child", node, c, last) / ("single", node, c)."""
+    each a list of rows: ("group", node, project, members) / ("child", node, c, last) / ("single", node, c).
+    With `only`, just that node's containers."""
     groups = {}
     for node, c in container_rows(state):
+        if only is not None and node is not only:
+            continue
         key = (node.name, c.get("project") or "\0" + c["name"])
         groups.setdefault(key, (node, c.get("project"), []))[2].append(c)
     blocks = []
@@ -342,7 +346,7 @@ def entries(state):
     return [b for _, b in sorted(blocks, key=lambda x: x[0])]
 
 
-def container_table(rows, show_node):
+def container_table(rows, show_node, show_image=True):
     t = Table(box=box.SIMPLE_HEAD, expand=True, padding=(0, 1), show_edge=False,
               header_style="bold cyan", pad_edge=False, border_style="grey58")
     t.add_column("", width=1, no_wrap=True)
@@ -352,7 +356,8 @@ def container_table(rows, show_node):
     t.add_column("CPU", justify="right", no_wrap=True, width=6)
     t.add_column("MEM", justify="right", no_wrap=True, width=7)
     t.add_column("STATUS", no_wrap=True, ratio=2, overflow="ellipsis")
-    t.add_column("IMAGE", no_wrap=True, ratio=3, overflow="ellipsis", style="grey66")
+    if show_image:
+        t.add_column("IMAGE", no_wrap=True, ratio=3, overflow="ellipsis", style="grey66")
 
     def cpu_text(cpu):
         if cpu is None:
@@ -370,14 +375,14 @@ def container_table(rows, show_node):
             cpus = [c["cpu"] for c in members if c.get("cpu") is not None]
             mems = [c["mem"] for c in members if c.get("mem") is not None]
             bad = sum(1 for c in members if is_bad(c))
-            status = Text(f"{run}/{len(members)} running", style="red" if bad else ("yellow" if run < len(members) else "white"))
+            status = Text(f"{run}/{len(members)} up", style="red" if bad else ("yellow" if run < len(members) else "white"))
             if bad:
                 status.append(f" · {bad} unhealthy", style="bold red")
             cells = [dot] + ([node.name] if show_node else []) + [
                 Text(row[2], style="bold " + (style or "white")),
                 cpu_text(sum(cpus) if cpus else None),
                 Text(human(sum(mems)) if mems else "-", style="bold white"),
-                status, Text("compose", style="grey74")]
+                status] + ([Text("compose", style="grey74")] if show_image else [])
         else:
             c = row[2]
             dot, style = dot_for(c)
@@ -394,44 +399,59 @@ def container_table(rows, show_node):
                 cells = [dot] + ([node.name] if show_node else [])
             cells += [label, cpu_text(c.get("cpu")),
                       Text(human(c.get("mem")) if c.get("mem") is not None else "-", style="grey85"),
-                      Text(short_status(c["status"]), style=style or "grey85"),
-                      c.get("image", "").split("@")[0]]
+                      Text(short_status(c["status"]), style=style or "grey85")]
+            if show_image:
+                cells.append(c.get("image", "").split("@")[0])
         t.add_row(*cells)
     return t
 
 
-def containers_section(state, width, height):
-    all_rows = container_rows(state)
-    blocks = entries(state)
-    total = len(all_rows)
-    running = sum(1 for _, c in all_rows if c["state"] == "running")
-    title = Text().append("CONTAINERS ", style="bold white")
-    title.append(f"{running}/{total} running", style="grey74")
-    per_col = max(1, height - 2 - 2)  # panel border, table header + rule
-    max_cols = max(1, (width - 4) // 70)
-    if not blocks:
-        body = Text("no containers", style="grey74")
+def node_containers_panel(state, node, width, height):
+    """One node's containers, in a panel lined up under that node's stats panel."""
+    mine = [c for nd, c in container_rows(state) if nd is node]
+    run = sum(1 for c in mine if c["state"] == "running")
+    bad = sum(1 for c in mine if is_bad(c))
+    title = Text()
+    title.append("● " if node.up else "○ ", style="green" if node.up else "red")
+    title.append(node.name, style="bold white")
+    title.append(f"  {run}/{len(mine)} running", style="grey74")
+    if bad:
+        title.append(f" · {bad} need attention", style="bold red")
+
+    room = max(1, height - 2 - 2)  # panel border, table header + rule
+    cts = (node.data or {}).get("containers")
+    if node.data is None:
+        body = Text("no data", style="grey62")
+    elif cts is None:
+        body = Text("docker not available", style="grey62")
+    elif not cts:
+        body = Text("no containers", style="grey62")
     else:
-        # fill columns block by block so a project's children stay with their parent
-        cols, cur = [], []
-        for b in blocks:
-            if cur and len(cur) + len(b) > per_col:
-                cols.append(cur)
-                cur = []
-            cur.extend(b)
-        cols.append(cur)
-        shown = cols[:max_cols]
-        shown[-1] = shown[-1][:per_col]
-        hidden = sum(len(c) for c in cols) - sum(len(c) for c in shown)
+        rows = []
+        for b in entries(state, node):
+            if rows and len(rows) + len(b) > room:
+                break
+            rows.extend(b)
+        rows = rows[:room]
+        hidden = len(mine) - sum(1 for r in rows if r[0] != "group")
         if hidden > 0:
-            title.append(f" · {hidden} rows not shown", style="yellow")
-        grid = Table.grid(expand=True, padding=(0, 2))
-        for _ in shown:
-            grid.add_column(ratio=1)
-        grid.add_row(*[container_table(c, True) for c in shown])
-        body = grid
-    return Panel(body, title=title, title_align="left", height=height, border_style="grey58",
-                 box=box.ROUNDED, padding=(0, 1))
+            title.append(f" · {hidden} not shown", style="yellow")
+        body = container_table(rows, False, show_image=width >= 90)
+    return Panel(body, title=title, title_align="left", height=height, width=width,
+                 border_style="grey58" if node.up else "red", box=box.ROUNDED, padding=(0, 1))
+
+
+def containers_section(state, nodes_rows, pw, height):
+    """Container panels per node, in the same columns as the node panels above."""
+    each = max(5, height // max(1, len(nodes_rows)))
+    grids = []
+    for chunk in nodes_rows:
+        grid = Table.grid(padding=0)
+        for _ in chunk:
+            grid.add_column(width=pw)
+        grid.add_row(*[node_containers_panel(state, nd, pw, each) for nd in chunk])
+        grids.append(grid)
+    return Group(*grids)
 
 
 def header(state, width):
@@ -482,7 +502,7 @@ def render(state, console):
         grid.add_row(*[node_panel(nd, pw, panel_h, info_rows) for nd in chunk])
         parts.append(grid)
     used = TOP_MARGIN + 1 + panel_h * len(rows_of_nodes) + 1
-    parts.append(containers_section(state, w, max(5, h - used)))
+    parts.append(containers_section(state, rows_of_nodes, pw, max(5, h - used)))
     parts.append(footer(state, w))
     return Group(*parts)
 

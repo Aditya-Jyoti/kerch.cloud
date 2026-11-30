@@ -6,7 +6,7 @@
 #   - https://docker.p.<DOMAIN>         once the home Traefik stack is deployed
 # Agents on other nodes connect to :3552 directly. The edge may reach slat on
 # :8080 (public entrypoint) and :3552 only, so the agent cannot use the HTTPS
-# URL until it moves behind Traefik (see README "Hostnames").
+# URL until it moves behind Traefik.
 services:
   arcane:
     image: ghcr.io/getarcaneapp/manager:latest

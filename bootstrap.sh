@@ -299,6 +299,8 @@ step_docker() {
   fi
   systemctl enable --now docker >/dev/null
   usermod -aG docker "$ADMIN"
+  # nodestat may predate Docker (its step only joins the group if it exists).
+  if id nodestat >/dev/null 2>&1; then usermod -aG docker nodestat; fi
   docker network inspect proxy >/dev/null 2>&1 || docker network create proxy >/dev/null
   install -d -m 755 -o "$ADMIN" -g "$ADMIN" "$DATA_PATH"
   # Arcane (manager and agent) runs as 1000:1000 and stages Git syncs here.
