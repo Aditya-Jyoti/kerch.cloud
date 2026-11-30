@@ -1,0 +1,36 @@
+# Public routes that live at home and are reached over the tailnet.
+#
+# The edge may only reach home on :443 (Tailscale ACL), so every route here
+# points at the home Traefik on slat. That Traefik picks the container by the
+# Host header, including ones on blackveil (see stacks/slat/traefik/dynamic).
+# Traffic is already encrypted by WireGuard, so the edge skips verifying the
+# home certificate.
+#
+# Traefik renders this file as a Go template: {{ env "DOMAIN" }} is the
+# DOMAIN variable passed to the traefik container.
+#
+# To publish a home service on the internet:
+#   1. Make it reachable through the home Traefik first (labels on slat, or a
+#      route in stacks/slat/traefik/dynamic for blackveil).
+#   2. Add its hostname to the `home` router rule below.
+
+http:
+  serversTransports:
+    tailnet:
+      insecureSkipVerify: true
+
+  services:
+    home:
+      loadBalancer:
+        serversTransport: tailnet
+        passHostHeader: true
+        servers:
+          - url: https://slat.tail44f27b.ts.net
+
+  # Enable when the public home stacks exist (travel vlog, Bacchat API):
+  #
+  # routers:
+  #   home-public:
+  #     rule: Host(`vlog.{{ env "DOMAIN" }}`) || Host(`api.bacchat.{{ env "DOMAIN" }}`)
+  #     entryPoints: [websecure]
+  #     service: home

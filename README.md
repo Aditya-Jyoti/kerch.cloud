@@ -1,319 +1,235 @@
-# Omrin
+# kerch.cloud
 
-A self-hosted infrastructure setup using **Ansible**, **Docker Compose**, and **Traefik**. Omrin provisions a fresh VPS from a bare OS into a hardened, Docker-based host with automatic HTTPS routing for every service you add.
+Self-hosted infrastructure across three machines on one Tailscale tailnet, managed with
+[Arcane](https://getarcane.app). This repo is the source of truth: every stack is a Compose
+file that Arcane pulls from Git and deploys, and `bootstrap.sh` turns a fresh Debian 13 box
+into a hardened node ready for Arcane.
 
-## Overview
+```
+            Internet                         Your devices (praxis, phone)
+               │                                        │
+     ┌─────────▼──────────┐                             │
+     │ crowclub   (edge)  │  public 80/443              │
+     │ Hostinger, Mumbai  │                             │
+     └─────────┬──────────┘                             │
+               │            Tailscale tailnet           │
+               │       (edge reaches home on :443 only) │
+     ┌─────────▼────────────────────┐   ┌───────────────▼────────┐
+     │ slat   (primary)             │   │ blackveil  (stateless) │
+     │ Arcane manager, Traefik,     │   │ rebuildable apps,      │
+     │ all stateful data            │   │ monitor dashboard      │
+     └─────┬──────────────────────┬─┘   └────────────────────────┘
+           │                      │
+   OneDrive (restic)       USB HDD (later)
+```
 
-Omrin is designed to run on a **VPS** (e.g. Contabo, Hetzner) or a **locally provisioned VM** (via Vagrant, for testing). It handles everything from the first root login to running services:
+## Nodes
 
-- **Ansible** provisions the server: creates a deploy user, hardens SSH, sets the hostname, installs CLI tooling, installs Docker, configures the firewall, deploys services, and sets up automated off-site backups.
-- **Docker Compose** orchestrates each service as an isolated stack.
-- **Traefik** acts as a reverse proxy, automatically routing subdomains to containers and provisioning Let's Encrypt TLS certificates.
-- **rclone + systemd timer** backs up all persistent service data to OneDrive nightly, with ntfy notifications on start/success/failure.
-- **Vagrant** provides a throwaway local VM so you can test the full provisioning flow before touching a real server.
+| Node | Role | Hardware | What runs there |
+| :--- | :--- | :--- | :--- |
+| `crowclub` | `edge` | Hostinger VPS | Public entry: Traefik, Uptime Kuma, ntfy. Planned: CrowdSec, Pocket ID, public vlog and Bacchat API routes. |
+| `slat` | `primary` | Laptop | Arcane manager, home Traefik, everything with state: Vaultwarden, Radicale, Kavita. Planned: see [Planned stacks](#planned-stacks). |
+| `blackveil` | `stateless` | Old PC + monitor | Apps that can be rebuilt from Git, and the tty1 dashboard. Planned: see [Planned stacks](#planned-stacks). |
 
-## How it works
-
-Provisioning happens in two phases, run as two separate playbooks:
-
-| Phase        | Playbook         | Connects as | What it does                                                                                                        |
-| :----------- | :--------------- | :---------- | :------------------------------------------------------------------------------------------------------------------ |
-| 1. Bootstrap | `bootstrap.yaml` | `root`      | Creates the deploy user, installs its SSH key, grants passwordless sudo. After this, you log in as the deploy user. |
-| 2. Main      | `main.yaml`      | deploy user | Installs CLI tools, sets hostname, installs Docker, configures UFW, hardens SSH, deploys services, sets up backups. |
-
-The split exists because phase 1 needs root (the only account that exists on a fresh VPS), while phase 2 runs as your unprivileged deploy user with sudo. Running bootstrap first means that by the time SSH hardening happens in phase 2, your key-based login as the deploy user already works — so you never lock yourself out.
-
-`main.yaml` roles run in this order: `tools` → `docker` → `firewall` → `ssh` → `services` → `backup`. Each role is tagged, so you can re-run just one part of the stack instead of the whole playbook (see [Re-running a single part of the stack](#re-running-a-single-part-of-the-stack)).
-
-## Project Structure
+## Repository layout
 
 ```
 .
-├── ansible/
-│   ├── ansible.cfg               # Ansible configuration (roles path, ssh settings)
-│   ├── requirements.yaml         # Ansible Galaxy collections to install
-│   │
-│   ├── group_vars/
-│   │   ├── all.yaml              # Non-secret configuration (user, domain, paths, service list, tools, backup schedule)
-│   │   ├── secrets.yaml          # Encrypted secrets (Ansible Vault) — NOT committed in plaintext
-│   │   └── secrets.yaml.example  # Template showing the secrets structure
-│   │
-│   ├── inventory/                # Which hosts to target
-│   │   ├── vagrant/              # Local test VM (bootstrap + main inventories)
-│   │   └── contabo/              # Production VPS (bootstrap + main inventories), uses an SSH alias, not a hardcoded IP
-│   │
-│   ├── playbooks/
-│   │   ├── bootstrap.yaml        # Phase 1: initial server setup (run as root)
-│   │   └── main.yaml             # Phase 2: tools, docker, firewall, ssh hardening, services, backups
-│   │
-│   ├── roles/
-│   │   ├── tools/                 # CLI utilities (fish, btop, ctop, etc), fish as default shell, hostname, MOTD removal
-│   │   ├── docker/                # Docker Engine + Compose plugin installation
-│   │   ├── firewall/              # UFW configuration (allows SSH, HTTP, HTTPS)
-│   │   ├── ssh/                   # SSH hardening (disable root login + password auth)
-│   │   ├── services/               # Deploys each enabled service via Docker Compose
-│   │   └── backup/                 # rclone + systemd timer, nightly OneDrive backup with ntfy notifications
-│   │
-│   └── services/                 # Service definitions
-│       ├── service.env.j2        # Template that generates each service's .env file
-│       ├── traefik/              # Reverse proxy
-│       ├── syncbrowser/          # Syncthing + Filebrowser
-│       ├── linkding/             # Bookmark manager
-│       ├── radicale/             # CalDAV/CardDAV server
-│       ├── vaultwarden/          # Self-hosted password manager
-│       ├── kavita/               # Manga / comics / books / light novels server
-│       ├── uptime-kuma/          # Service uptime monitoring
-│       ├── beszel/               # Server + container resource monitoring (hub + agent)
-│       └── ntfy/                 # Self-hosted push notifications
-│
-├── scripts/
-│   └── test_setup.sh             # Smoke test for the Vagrant VM (ssh, sudo, firewall checks)
-├── Vagrantfile                   # Local development VM definition
-└── README.md
+├── bootstrap.sh                 # turns a fresh Debian 13 box into a node (run on the node)
+├── bootstrap/
+│   ├── arcane-manager.compose.yaml   # Arcane manager, started by bootstrap on the primary node
+│   ├── arcane-agent.compose.yaml     # Arcane agent, started by bootstrap on the other nodes
+│   ├── nodestat-agent.py             # per-node stats service for the dashboard
+│   ├── omrin-backup.sh               # nightly restic backup (primary node)
+│   └── dashboard/                    # tty1 kiosk TUI: nodedash.py, dashboard.sh, foot.ini
+├── stacks/<node>/<stack>/       # one Compose project per folder, synced by Arcane
+│   ├── compose.yaml
+│   └── .env.example             # variables to set on the project in Arcane (if any)
+└── arcane/<node>.json           # Git sync definitions to import into Arcane, per node
 ```
 
-## Configuration
+A stack belongs to exactly one node; its folder says which. Arcane copies the whole folder
+("Sync Files"), so a stack can ship config files next to its `compose.yaml` and mount them
+with relative paths (Traefik's `dynamic/` does this).
 
-### Non-secret values — `group_vars/all.yaml`
+## Bootstrapping a node
 
-| Variable               | Meaning                                                                           |
-| :--------------------- | :-------------------------------------------------------------------------------- |
-| `new_user`             | The deploy user Ansible creates and uses for phase 2.                             |
-| `ssh_port`             | Port sshd listens on. Change from `22` if you want a non-standard port.           |
-| `domain`               | Base domain. Services are routed at `<service>.<domain>`.                         |
-| `server_hostname`      | System hostname set on the VPS (separate from the public domain).                 |
-| `root_path`            | Where service compose files live on the server (`/home/<user>/Omrin`).            |
-| `services_path`        | Where Ansible reads service compose definitions from in this repo.                |
-| `data_path`            | Where persistent service data is stored (`/data/omrin`).                          |
-| `ssh_public_key_path`  | Local path to the public key installed for the deploy user.                       |
-| `apt_tools`            | List of CLI tools installed via apt (fish, btop, htop, tmux, jq, etc).            |
-| `onedrive_backup_path` | Folder name created in OneDrive root for backups.                                 |
-| `backup_schedule`      | systemd `OnCalendar` time for the nightly backup (server-local time).             |
-| `services`             | List of services with an `enabled` flag. Toggle a service off to stop it.         |
+`bootstrap.sh` does what the old Ansible `bootstrap` and `main` playbooks did, plus the
+hardening and tailnet setup. It is idempotent, so re-running it is safe, and every step can
+be run on its own with `--only`.
 
-### Secrets — `group_vars/secrets.yaml` (Ansible Vault)
+| Step | What it does |
+| :--- | :--- |
+| `base` | `apt full-upgrade`, base tools (git, curl, htop, btop, tmux, fish, jq, ncdu, mosh, smartmontools, ...), ctop |
+| `user` | admin user with passwordless sudo and your SSH key (copied from root if not given), fish as login shell |
+| `system` | hostname (kept across cloud-init reboots), timezone `Asia/Kolkata`, persistent journald with a size cap, LLMNR off, quiet MOTD. Edge: network sysctl hardening. Home: no sleep, lid ignored, Wi-Fi power saving off, quiet boot. |
+| `tailscale` | installs Tailscale and joins the tailnet (login URL or `--ts-authkey`), edge tagged `tag:edge` |
+| `ssh` | keys only, no root login, only the admin user, root account locked |
+| `firewall` | UFW: deny incoming except `tailscale0`. Edge also opens 80, 443 and 41641/udp. Refuses to run until Tailscale is up, and asks first if your SSH session isn't over Tailscale. |
+| `updates` | unattended security upgrades |
+| `docker` | Docker Engine from Docker's apt repo, capped container logs, the shared `proxy` network, `/data/omrin`, `/opt/arcane/projects` |
+| `arcane` | primary: Arcane manager. Others: Arcane agent (needs `--manager-url` and `--agent-token`). |
+| `nodestat` | stats service on the Tailscale IP, port 9123, read by the dashboard |
+| `backup` | primary only: restic + rclone, nightly timer to OneDrive with ntfy notifications |
+| `dashboard` | with `--dashboard`: autologin on tty1 into cage + foot running the node dashboard |
+| `check` | verifies the result and lists everything listening on a non-loopback address |
 
-Secrets are encrypted with Ansible Vault and decrypted at runtime using the vault password file. The structure (see `secrets.yaml.example`):
+Copy the repo to the node and run it as root:
 
-```yaml
-email: you@example.com # used by Traefik for Let's Encrypt registration
-
-# Full contents of ~/.config/rclone/rclone.conf after authorizing the
-# OneDrive remote locally (see Backups section below). Remote must be
-# named [onedrive].
-rclone_config: |
-  [onedrive]
-  type = onedrive
-  token = {"access_token":"...", ...}
-  drive_id = ...
-  drive_type = personal
-
-# ntfy topic for backup notifications. Treat like a secret - anyone who
-# knows the topic name can publish/subscribe to it on a public instance.
-ntfy_backup_topic: "your-private-topic-name"
-
-service_secrets:
-  vaultwarden: {}
-  radicale: {}
-  linkding:
-    SUPERUSER_NAME: aditya
-    SUPERUSER_PASSWORD: changeme
-  beszel:
-    LISTEN: "45876"
-    KEY: "..."
-    TOKEN: "..."
+```sh
+# from praxis
+scp -r . root@<ip>:/root/omrin          # or git clone on the node
+ssh root@<ip>
+cd /root/omrin
 ```
 
-Each key under `service_secrets.<name>` becomes an environment variable in that service's `.env` file. Services that need no extra variables can be omitted entirely (the template skips any service with no entry).
+**Primary (slat), first:**
 
-To edit secrets:
-
-```bash
-cd ansible
-ansible-vault edit group_vars/secrets.yaml --vault-password-file=../.vault_pass
+```sh
+sudo ./bootstrap.sh --role primary --hostname slat --ssh-key-file ~/.ssh/personal.pub
 ```
 
-### How env files are generated
+It prints the Arcane URL (`http://<tailscale-ip>:3552`) and the first admin password.
 
-The `services/service.env.j2` template runs once per enabled service and writes a `.env` next to its compose file. Every service automatically gets:
+**Edge (crowclub)** and **stateless (blackveil)**, after Arcane is up. In Arcane go to
+*Agents → Add Agent*, copy the token, then:
 
-```
-DATA_PATH=<data_path>
-DOMAIN=<domain>
-EMAIL=<email>
-```
+```sh
+sudo ./bootstrap.sh --role edge --hostname crowclub \
+  --manager-url https://arcane.omrin.in --agent-token arc_etkn_...
 
-plus any key/value pairs defined under `service_secrets.<name>`.
-
-## Prerequisites
-
-On your **local machine** (the control node):
-
-- Ansible (`ansible-core` or full `ansible`)
-- The `community.docker` collection:
-  ```bash
-  ansible-galaxy collection install -r ansible/requirements.yaml
-  ```
-- An SSH keypair whose public key path matches `ssh_public_key_path` in `all.yaml`
-- A vault password file at `.vault_pass` (gitignored). Copy `.vault_pass_example` and put your real vault password in it.
-- `rclone` installed locally, for the one-time OneDrive authorization (see [Backups](#backups))
-
-On the **target server**:
-
-- A fresh Debian 12 (Bookworm) install with root SSH access.
-
-## Deploying to a fresh VPS
-
-These steps assume a brand-new Debian 12 VPS where you can SSH in as `root`.
-
-### 1. Point DNS at the server
-
-Create an **A record** for your base domain and a **wildcard** (or per-service) record pointing at the VPS IP, so Traefik can route subdomains and pass Let's Encrypt's HTTP challenge:
-
-```
-A   omrin.in       <VPS_IP>
-A   *.omrin.in     <VPS_IP>
+sudo ./bootstrap.sh --role stateless --hostname blackveil --dashboard \
+  --manager-url https://arcane.omrin.in --agent-token arc_etkn_...
 ```
 
-### 2. Add an SSH alias
+Agents reach the manager through the home Traefik on :443, because the edge may only reach
+home on that port. Until slat's Traefik stack is deployed, use
+`--manager-url http://<slat-tailscale-ip>:3552` for home nodes. Re-run with
+`--only arcane` to change it later.
 
-So nothing hardcodes the IP. In `~/.ssh/config`:
+Re-run one part, for example after editing the dashboard:
 
-```
-Host omrin
-    HostName <VPS_IP>
-    User aditya
-    IdentityFile ~/.ssh/personal
-```
-
-The Contabo inventories reference the host `omrin`, which resolves through this config. (During bootstrap, before the deploy user exists, Ansible connects as `root` directly via the inventory file instead.)
-
-### 3. Configure your values
-
-- Edit `ansible/group_vars/all.yaml` — set `domain`, `server_hostname`, confirm `new_user`, and adjust `ssh_port` if desired.
-- Create/edit `ansible/group_vars/secrets.yaml` from the example, with your real email and any service secrets.
-
-### 4. Run phase 1 — bootstrap (as root)
-
-```bash
-cd ansible
-ansible-playbook playbooks/bootstrap.yaml \
-  -i inventory/contabo/contabo-bootstrap.yaml
+```sh
+sudo ./bootstrap.sh --role stateless --hostname blackveil --dashboard --only dashboard
 ```
 
-This creates your deploy user and installs your SSH key. **Verify you can log in as the deploy user before continuing:**
+## Arcane
 
-```bash
-ssh aditya@<VPS_IP>     # or: ssh -p <ssh_port> aditya@<VPS_IP>
+1. **Add the repository**: *Git Syncs → Git Repositories → Add Repository*. Name it `kerch.cloud`
+   (the import files refer to it by that name), URL of this repo, a read-only token or deploy
+   key.
+2. **Global variables**: *Projects → Variables*, scoped to all agents:
+
+   | Variable | Value |
+   | :--- | :--- |
+   | `DOMAIN` | `omrin.in` |
+   | `EMAIL` | Let's Encrypt contact address |
+   | `DATA_PATH` | `/data/omrin` |
+
+3. **Import the syncs**: *Git Syncs → Import .JSON*, pick the agent, and import
+   `arcane/<node>.json` (the manager itself is the `slat` environment). The files sync branch
+   `main` every 5 minutes, so merge this branch into `main` first, or edit `branch`.
+4. **Per-stack secrets**: stacks with a `.env.example` need those values set on the project
+   in Arcane (*Environment Variables* on the sync). Arcane writes them to the project's `.env`
+   on the node; they never go into Git.
+
+Changing a stack is then a commit to `main`: Arcane picks it up within 5 minutes and
+redeploys it if it is running.
+
+### Adding a stack
+
+1. Create `stacks/<node>/<name>/compose.yaml`. Use `${DATA_PATH:?}/<name>/...` for state,
+   join the external `proxy` network, and add Traefik labels for its hostname.
+2. Don't publish ports. Traefik is the only thing with published ports; if something must
+   publish, bind it to the Tailscale IP (`${TAILSCALE_IP:?}:8080:8080`), because
+   Docker-published ports bypass UFW.
+3. Add an entry to `arcane/<node>.json` (or create the sync in the UI) and put any secrets in
+   `.env.example` with empty values.
+
+## Network
+
+- **Public services** run on, or are routed through, `crowclub`. Their DNS records point at
+  the VPS's public IP. Traefik there gets certificates with the HTTP challenge.
+- **Home services** are behind slat's Traefik, which listens only on slat's Tailscale IP.
+  Their DNS records point at that Tailscale IP (`100.74.243.115`), so they only resolve to
+  something reachable when you're on the tailnet. Certificates come from the DNS challenge
+  (set `ACME_DNS_PROVIDER` and the provider's token on slat's `traefik` project).
+- **Exposing a home service publicly**: add its hostname to
+  `stacks/crowclub/traefik/dynamic/home.yaml`; the edge forwards it over the tailnet to slat:443.
+- **blackveil's services** are routed by slat's Traefik through
+  `stacks/slat/traefik/dynamic/blackveil.yaml`.
+
+Suggested Tailscale policy (tags must exist under `tagOwners` before `bootstrap.sh` can
+advertise them):
+
+```jsonc
+{
+  "tagOwners": {
+    "tag:edge": ["autogroup:admin"],
+    "tag:home": ["autogroup:admin"]
+  },
+  "grants": [
+    // your own devices reach everything
+    { "src": ["autogroup:member"], "dst": ["*"], "ip": ["*"] },
+    // the edge reaches home only on 443 (proxied apps and the Arcane manager)
+    { "src": ["tag:edge"], "dst": ["tag:home"], "ip": ["tcp:443"] },
+    // home nodes reach the edge's agent-side services, e.g. the dashboard stats
+    { "src": ["tag:home"], "dst": ["tag:edge"], "ip": ["tcp:9123"] },
+    { "src": ["tag:home"], "dst": ["tag:home"], "ip": ["*"] }
+  ]
+}
 ```
 
-### 5. Run phase 2 — main deploy (as the deploy user)
-
-```bash
-ansible-playbook playbooks/main.yaml \
-  -i inventory/contabo/contabo-main.yaml \
-  --vault-password-file=../.vault_pass
-```
-
-This installs CLI tools, sets the hostname, removes the MOTD, installs Docker, locks down SSH and the firewall, starts every enabled service, and sets up nightly backups. Once it finishes, your services are reachable at `https://<service>.<domain>` with valid TLS certificates.
-
-> **Note:** if you changed `ssh_port`, after phase 2 you must connect on the new port. Update the `Port` in your `~/.ssh/config` accordingly. Also reconnect with a fresh SSH session afterward to land in `fish` instead of the shell your session started with.
-
-## Re-running a single part of the stack
-
-Every role in `main.yaml` is tagged, so you don't need to re-run the whole playbook for a small change:
-
-```bash
-ansible-playbook playbooks/main.yaml -i inventory/contabo/contabo-main.yaml \
-  --vault-password-file=../.vault_pass --tags services   # just redeploy compose files
-  # other tags: tools, docker, firewall, ssh, backup
-```
-
-## Adding a new service
-
-1. Create `ansible/services/<name>/docker-compose.yaml`. Reference env vars with `${VAR:?}` so deployment fails loudly if a var is missing. Attach it to the shared `proxy` network and add Traefik labels to expose it over HTTPS:
-
-   ```yaml
-   services:
-     <name>:
-       ...
-       networks:
-         - proxy
-       labels:
-         - traefik.enable=true
-         - traefik.http.routers.<name>.rule=Host(`<name>.${DOMAIN:?}`)
-         - traefik.http.routers.<name>.entrypoints=websecure
-         - traefik.http.routers.<name>.tls.certresolver=letsencrypt
-         - traefik.http.services.<name>.loadbalancer.server.port=<internal-port>
-
-   networks:
-     proxy:
-       external: true
-   ```
-
-   Mount persistent data under `${DATA_PATH:?}/<name>/...` so it's automatically covered by the nightly backup.
-
-2. If the service needs secrets or extra env vars, add them under `service_secrets.<name>` in the vault.
-3. Add the service to the `services` list in `all.yaml` with `enabled: true`.
-4. Re-run the main playbook (or just `--tags services`).
-
-To disable a service, set `enabled: false` — the next run stops and removes it.
-
-### Postgres-backed services
-
-For any service with its own Postgres database, run a `pgbackup` sidecar container alongside it (using `prodrigestivill/postgres-backup-local`) instead of relying on file-level sync of the live `pgdata` directory, which isn't crash-consistent. The sidecar dumps to `${DATA_PATH}/<name>/db_dumps` on its own schedule with built-in retention (daily/weekly/monthly). Add the raw `pgdata` path to `backup_exclude_paths` in `all.yaml` once you do this, since the dumps already cover that data.
+Bootstrap home nodes with `--ts-tags tag:home`.
 
 ## Backups
 
-Nightly, all of `data_path` is synced to OneDrive via `rclone`, scheduled with a systemd timer (`omrin-backup.timer` / `omrin-backup.service`), with ntfy notifications sent at start, on success, and on failure (with error details).
+On the primary node, `omrin-backup.timer` runs `/usr/local/sbin/omrin-backup` nightly at
+03:00. It backs up `/data/omrin`, `/opt/arcane` and Docker volumes with restic to OneDrive
+(through rclone), keeps 7 daily, 4 weekly and 6 monthly snapshots, and reports to ntfy.
 
-### One-time setup (per machine you authorize from)
+Settings are in `/etc/omrin/backup.env`. Two things are not created automatically:
 
-OneDrive auth requires an interactive browser step, so it can't be done by Ansible directly:
+- **OneDrive access**: run `rclone config` on a machine with a browser, create a remote
+  named `onedrive`, copy the resulting `rclone.conf` to `/etc/omrin/rclone.conf`, then
+  re-run `bootstrap.sh ... --only backup` to enable the timer.
+- **The restic password** is generated at `/etc/omrin/restic-password`. Keep a copy in
+  Vaultwarden: without it the backups can't be restored.
 
-1. Install rclone locally and authorize a remote named `onedrive`:
-   ```bash
-   curl https://rclone.org/install.sh | sudo bash
-   rclone config   # create remote "onedrive", type "onedrive", region "global", auto config via browser
-   ```
-2. Verify it works: `rclone lsd onedrive:`
-3. Copy `~/.config/rclone/rclone.conf` into `rclone_config` in the vault (see [Secrets](#secrets--group_varssecretsyaml-ansible-vault) above).
-4. Add a private `ntfy_backup_topic` to the vault, and subscribe to it in the ntfy mobile app pointed at `https://ntfy.<domain>`.
-5. Deploy: `--tags backup`.
+Restore:
 
-> rclone on the server must be a recent release (installed via the official install script, not Debian's stale apt package) — older versions have a known bug where OneDrive uploads silently fail with `unauthenticated` even though reads succeed and the token is valid.
-
-### Verifying backups
-
-```bash
-sudo systemctl start omrin-backup.service   # trigger a backup immediately instead of waiting for the schedule
-journalctl -u omrin-backup.service -f       # watch it run
-systemctl list-timers omrin-backup.timer    # confirm the next scheduled run
-tail -f ~/.local/log/omrin-backup.log       # backup log
+```sh
+sudo -i
+set -a; . /etc/omrin/backup.env; set +a
+restic snapshots
+restic restore latest --target /restore --include /data/omrin/vaultwarden
 ```
 
-### Restoring
+## Dashboard
 
-```bash
-docker compose -f ~/Omrin/<service>/docker-compose.yaml down
-# extract/copy the backed-up data into /data/omrin/<service>/...
-docker compose -f ~/Omrin/<service>/docker-compose.yaml up -d
-```
+`blackveil`'s monitor shows one screen with every node (CPU, cores, RAM, disk, network,
+battery, uptime, peak usage) and every container, grouped by Compose project. Nodes are
+discovered from the tailnet (every tagged device running the stats service). Over SSH,
+`tmux attach -t dash` shows the same screen.
 
-For Postgres-backed services, restore via the `db_dumps/*.sql.gz` dump (`psql` or `pg_restore`) rather than copying `pgdata` directly.
+## Planned stacks
 
-## Local testing with Vagrant
+Not in the repo yet; these are the targets from the architecture.
 
-To test the full provisioning flow in a throwaway VM before deploying to production:
+| Node | Group | Stacks |
+| :--- | :--- | :--- |
+| crowclub | Edge | CrowdSec, Pocket ID |
+| crowclub | Public | Travel vlog and Bacchat API routes (apps run at home) |
+| slat | Personal | Paperless, Memos |
+| slat | Reading | Karakeep, Readeck, Miniflux |
+| slat | Photos and media | Immich, Jellyfin, arr stack |
+| slat | Projects | Bacchat API, Forgejo, n8n |
+| slat | AI and observability | Ollama, Prometheus, Loki, Grafana |
+| blackveil | Websites | Travel vlog, Umami |
+| blackveil | Dashboards | Glance, Homepage |
+| blackveil | Tools | Stirling-PDF, ConvertX |
+| blackveil | Network | AdGuard, Speedtest |
 
-```bash
-vagrant up          # boots a Debian 12 VM and runs both playbooks
-./scripts/test_setup.sh   # smoke-tests ssh, sudo, and firewall
-vagrant destroy     # tear it down
-```
-
-The Vagrantfile runs `bootstrap` then `main` automatically, using the `inventory/vagrant/` inventories.
-
-## License
-
-MIT — see [LICENSE](./LICENSE).
+Services from the Ansible era that are not part of this architecture (linkding, Syncthing +
+Filebrowser, Beszel, Excalidash, Pingvin, Open WebUI, Actual Budget, Firefly, Crafty) were
+dropped; they are in the history of the `v2` branch.

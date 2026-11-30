@@ -1,9 +1,0 @@
-[Unit]
-Description=Omrin data backup to OneDrive
-After=network-online.target docker.service
-Wants=network-online.target
-
-[Service]
-Type=oneshot
-User=root
-ExecStart=/home/{{ new_user }}/backup.sh

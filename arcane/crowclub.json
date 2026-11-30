@@ -1,0 +1,32 @@
+[
+  {
+    "syncName": "crowclub-traefik",
+    "projectName": "traefik",
+    "gitRepo": "kerch.cloud",
+    "branch": "main",
+    "dockerComposePath": "stacks/crowclub/traefik/compose.yaml",
+    "autoSync": true,
+    "syncInterval": 5,
+    "syncDirectory": true
+  },
+  {
+    "syncName": "crowclub-uptime-kuma",
+    "projectName": "uptime-kuma",
+    "gitRepo": "kerch.cloud",
+    "branch": "main",
+    "dockerComposePath": "stacks/crowclub/uptime-kuma/compose.yaml",
+    "autoSync": true,
+    "syncInterval": 5,
+    "syncDirectory": true
+  },
+  {
+    "syncName": "crowclub-ntfy",
+    "projectName": "ntfy",
+    "gitRepo": "kerch.cloud",
+    "branch": "main",
+    "dockerComposePath": "stacks/crowclub/ntfy/compose.yaml",
+    "autoSync": true,
+    "syncInterval": 5,
+    "syncDirectory": true
+  }
+]

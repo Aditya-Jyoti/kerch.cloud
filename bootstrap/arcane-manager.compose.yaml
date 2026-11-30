@@ -1,0 +1,42 @@
+# Arcane manager (primary node). Installed and started by bootstrap.sh at
+# /opt/arcane; Arcane does not manage itself through Git sync.
+#
+# Reachable two ways, both tailnet-only:
+#   - http://<tailscale-ip>:3552        first login, and before Traefik exists
+#   - https://arcane.<DOMAIN>           once the home Traefik stack is deployed
+# Agents on other nodes connect to the HTTPS URL, because the edge may only
+# reach home on :443.
+services:
+  arcane:
+    image: ghcr.io/getarcaneapp/manager:latest
+    container_name: arcane
+    restart: unless-stopped
+    cgroup: host
+    ports:
+      - "${TAILSCALE_IP:?}:3552:3552"
+    environment:
+      ARCANE_APP_URL: https://arcane.${DOMAIN:?}
+      ARCANE_ENCRYPTION_KEY: ${ARCANE_ENCRYPTION_KEY:?}
+      # Same path inside and outside the container, so relative bind mounts
+      # in synced stacks (./dynamic etc.) resolve on the host.
+      ARCANE_PROJECTS_DIRECTORY: /opt/arcane/projects
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Asia/Kolkata
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - arcane-data:/app/data
+      - /opt/arcane/projects:/opt/arcane/projects
+    networks:
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.arcane.rule=Host(`arcane.${DOMAIN:?}`)
+      - traefik.http.services.arcane.loadbalancer.server.port=3552
+
+volumes:
+  arcane-data:
+
+networks:
+  proxy:
+    external: true

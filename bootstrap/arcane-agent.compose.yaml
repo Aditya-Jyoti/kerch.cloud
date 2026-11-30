@@ -1,0 +1,30 @@
+# Arcane agent (edge and stateless nodes). Installed and started by
+# bootstrap.sh at /opt/arcane. Connects outbound to the manager; publishes no
+# ports.
+services:
+  arcane-agent:
+    image: ghcr.io/getarcaneapp/agent:latest
+    container_name: arcane-agent
+    restart: unless-stopped
+    environment:
+      ARCANE_AGENT: "true"
+      ARCANE_AGENT_TRANSPORT: auto
+      ARCANE_MANAGER_API_URL: ${ARCANE_MANAGER_API_URL:?}
+      # Enrollment token from Arcane (Agents -> Add Agent). Only used on first
+      # start; the agent then keeps its own key in /app/data.
+      ARCANE_AGENT_TOKEN: ${ARCANE_AGENT_TOKEN:?}
+      # Same path inside and outside, so relative bind mounts resolve on the host.
+      ARCANE_PROJECTS_DIRECTORY: /opt/arcane/projects
+      TZ: Asia/Kolkata
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - arcane-data:/app/data
+      - /opt/arcane/projects:/opt/arcane/projects
+    healthcheck:
+      test: ["CMD", "./arcane-agent", "health", "--timeout", "2s"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  arcane-data:
