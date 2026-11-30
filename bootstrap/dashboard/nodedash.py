@@ -31,6 +31,13 @@ SPARK = " ▁▂▃▄▅▆▇█"
 
 # ---------------------------------------------------------------- formatting
 
+def ts_name(peer):
+    """Tailnet name (what the admin console shows and renames), falling back to
+    the hostname the device reports about itself."""
+    dns = (peer.get("DNSName") or "").split(".")[0]
+    return dns or peer.get("HostName", "?")
+
+
 def human(n, suffix=""):
     if n is None:
         return "-"
@@ -131,14 +138,14 @@ class State:
         found, others = [], []
         me = st.get("Self") or {}
         if me.get("TailscaleIPs"):
-            found.append((me["HostName"], me["TailscaleIPs"][0], True))
+            found.append((ts_name(me), me["TailscaleIPs"][0], True))
         for p in (st.get("Peer") or {}).values():
             if not p.get("TailscaleIPs"):
                 continue
             if p.get("Tags"):
-                found.append((p["HostName"], p["TailscaleIPs"][0], False))
+                found.append((ts_name(p), p["TailscaleIPs"][0], False))
             else:
-                others.append((p["HostName"], bool(p.get("Online")), p.get("OS", "")))
+                others.append((ts_name(p), bool(p.get("Online")), p.get("OS", "")))
         for name, ip, is_self in found:
             n = self.nodes.get(name)
             if n is None:
