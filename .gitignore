@@ -1,7 +1,4 @@
-.vagrant/
-*.retry
-.vault_pass
+# Secrets live in Arcane (project / global variables), never in git.
 .env
 .env.*
-!.env.j2
-
+!.env.example

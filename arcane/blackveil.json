@@ -1,0 +1,22 @@
+[
+  {
+    "syncName": "blackveil-memos",
+    "projectName": "memos",
+    "gitRepo": "kerch.cloud",
+    "branch": "main",
+    "dockerComposePath": "stacks/blackveil/memos/compose.yaml",
+    "autoSync": true,
+    "syncInterval": 5,
+    "syncDirectory": true
+  },
+  {
+    "syncName": "blackveil-paperless-ngx",
+    "projectName": "paperless-ngx",
+    "gitRepo": "kerch.cloud",
+    "branch": "main",
+    "dockerComposePath": "stacks/blackveil/paperless-ngx/compose.yaml",
+    "autoSync": true,
+    "syncInterval": 5,
+    "syncDirectory": true
+  }
+]

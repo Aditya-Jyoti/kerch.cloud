@@ -1,0 +1,38 @@
+# Paperless-ngx on blackveil, as it ran before Arcane (data in /var/data/services).
+# Published on localhost only; Tailscale Serve fronts it at paper.<tailnet>.ts.net
+# (tailscale serve config on blackveil, svc:paper -> 127.0.0.1:10001).
+# Arcane project name must stay "paperless-ngx" so it adopts the existing
+# containers and the paperless-ngx_redisdata volume.
+services:
+  broker:
+    image: docker.io/valkey/valkey:9-alpine
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    restart: unless-stopped
+    depends_on:
+      - broker
+    ports:
+      - "127.0.0.1:10001:8000"
+    volumes:
+      - /var/data/services/paperless-ngx/data:/usr/src/paperless/data
+      - /var/data/services/paperless-ngx/media:/usr/src/paperless/media
+      - /var/data/services/paperless-ngx/export:/usr/src/paperless/export
+      - /var/data/services/paperless-ngx/consume:/usr/src/paperless/consume
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBENGINE: sqlite
+      USERMAP_UID: "1000"
+      USERMAP_GID: "1000"
+      PAPERLESS_TIME_ZONE: Asia/Kolkata
+      PAPERLESS_OCR_LANGUAGE: eng
+      PAPERLESS_URL: https://paper.tail44f27b.ts.net
+      PAPERLESS_SECRET_KEY: ${PAPERLESS_SECRET_KEY:?}
+      PAPERLESS_TASK_WORKERS: "1"
+      PAPERLESS_THREADS_PER_WORKER: "1"
+      PAPERLESS_OCR_MODE: auto
+      PAPERLESS_FILENAME_FORMAT: "{{ created_year }}/{{ correspondent }}/{{ title }}"
+volumes:
+  redisdata:

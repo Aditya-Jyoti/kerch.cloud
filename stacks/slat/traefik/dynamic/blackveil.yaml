@@ -1,0 +1,17 @@
+# Services on blackveil (stateless node) routed through this Traefik.
+# blackveil's containers publish their port on blackveil's Tailscale IP only;
+# add a router + service per app. Rendered as a Go template.
+#
+# Example, enable when the stack exists:
+#
+# http:
+#   routers:
+#     glance:
+#       rule: Host(`glance.{{ env "DOMAIN" }}`)
+#       entryPoints: [websecure]
+#       service: glance
+#   services:
+#     glance:
+#       loadBalancer:
+#         servers:
+#           - url: http://blackveil.tail44f27b.ts.net:8080
