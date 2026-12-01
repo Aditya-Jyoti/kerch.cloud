@@ -269,6 +269,7 @@ class Sampler:
                     "cpu": cpu_pct,
                     "mem": mem,
                     "project": (ct.get("Labels") or {}).get("com.docker.compose.project"),
+                    "service": (ct.get("Labels") or {}).get("com.docker.compose.service"),
                 })
             snap["containers"] = out
 

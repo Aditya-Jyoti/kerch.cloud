@@ -2,6 +2,9 @@
 #   data        users, passkeys, per-user state, session secret (back this up)
 #   uploads     photos and videos of custom exercises
 #   coach-auth  coach credentials
+# Sign-in: passkeys, plus Pocket ID (OIDC). Pocket ID client callback URL:
+#   https://gym.p.<DOMAIN>/api/oidc/callback
+# An existing profile links Pocket ID under Settings -> Account.
 services:
   api:
     image: ghcr.io/duartesantos8/opengym-api:latest
@@ -13,6 +16,14 @@ services:
     environment:
       - PORT=${PORT:-3000}
       - DATA_DIR=/data
+      # The address people use; passkeys and the OIDC callback are bound to it.
+      - ORIGIN=https://gym.p.${DOMAIN:-kerch.cloud}
+      - RP_ID=gym.p.${DOMAIN:-kerch.cloud}
+      # OIDC via Pocket ID
+      - OIDC_ISSUER=https://id.${DOMAIN:-kerch.cloud}
+      - OIDC_CLIENT_ID=${OPENGYM_OIDC_CLIENT_ID:?}
+      - OIDC_CLIENT_SECRET=${OPENGYM_OIDC_CLIENT_SECRET:?}
+      - OIDC_LABEL=Pocket ID
     volumes:
       - ${DATA_PATH:-/data/kerch}/open-gym/data:/data
       - ${DATA_PATH:-/data/kerch}/open-gym/uploads:/uploads

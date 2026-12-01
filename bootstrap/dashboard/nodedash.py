@@ -321,6 +321,20 @@ def dot_for(c):
     return Text("●", style="green"), ""
 
 
+def strip_prefix(name, prefixes):
+    """`name` without the first of `prefixes` it starts with (plus - or _), if anything is left."""
+    for p in prefixes:
+        for sep in ("-", "_"):
+            if p and name.startswith(p + sep) and len(name) > len(p) + 1:
+                return name[len(p) + 1:]
+    return name
+
+
+def project_label(project, node):
+    """Display name of a compose project: Arcane names them <node>-<stack>, show just <stack>."""
+    return strip_prefix(project, [node.name]) if project else project
+
+
 def entries(state, only=None):
     """Group containers by (node, compose project). Returns list of display blocks,
     each a list of rows: ("group", node, project, members) / ("child", node, c, last) / ("single", node, c).
@@ -335,14 +349,14 @@ def entries(state, only=None):
     for (_, _), (node, project, members) in groups.items():
         members.sort(key=lambda c: c["name"])
         if project and len(members) > 1:
-            block = [("group", node, project, members)]
+            block = [("group", node, project_label(project, node), members)]
             block += [("child", node, c, i == len(members) - 1) for i, c in enumerate(members)]
         else:
             block = [("single", node, members[0])]
         bad = any(is_bad(c) for c in members)
         stopped = all(c["state"] != "running" for c in members)
         rank = 0 if bad else (2 if stopped else 1)
-        blocks.append(((rank, node.name, project or members[0]["name"]), block))
+        blocks.append(((rank, node.name, project_label(project, node) or members[0]["name"]), block))
     return [b for _, b in sorted(blocks, key=lambda x: x[0])]
 
 
@@ -387,11 +401,10 @@ def container_table(rows, show_node, show_image=True):
             c = row[2]
             dot, style = dot_for(c)
             if kind == "child":
-                name = c["name"]
+                # the compose service (api, webserver, broker); older agents don't send
+                # it, so fall back to dropping the group's name: open-gym-api -> api
                 proj = c.get("project") or ""
-                for sep in ("-", "_"):
-                    if name.startswith(proj + sep):
-                        name = name[len(proj) + 1:]
+                name = c.get("service") or strip_prefix(c["name"], [project_label(proj, node), proj])
                 label = Text().append("└─ " if row[3] else "├─ ", style="grey58").append(name, style=style or "white")
                 cells = [dot] + ([""] if show_node else [])
             else:
