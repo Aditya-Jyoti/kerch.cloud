@@ -1,5 +1,5 @@
 # Pocket ID: passkey-only OIDC provider at id.kerch.cloud (public).
-# Stateful: /srv/data/pocket-id holds the user DB + token signing keys → back up nightly.
+# Stateful: <DATA_PATH>/pocket-id/data holds the user DB + token signing keys → back up nightly.
 services:
   pocket-id:
     image: ghcr.io/pocket-id/pocket-id:latest
@@ -11,7 +11,7 @@ services:
       ENCRYPTION_KEY: ${POCKET_ID_ENCRYPTION_KEY:?}
       TZ: Asia/Kolkata
     volumes:
-      - /srv/data/pocket-id:/app/data
+      - ${DATA_PATH:-/data/kerch}/pocket-id/data:/app/data
     networks:
       - proxy
     labels:

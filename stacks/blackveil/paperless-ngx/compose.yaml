@@ -1,4 +1,4 @@
-# Paperless-ngx on blackveil, as it ran before Arcane (data in /var/data/services).
+# Paperless-ngx on blackveil. Data in <DATA_PATH>/paperless-ngx/{data,media,export,consume}.
 # Published on localhost only; Tailscale Serve fronts it at paper.<tailnet>.ts.net
 # (tailscale serve config on blackveil, svc:paper -> 127.0.0.1:10001).
 # Arcane project name must stay "paperless-ngx" so it adopts the existing
@@ -17,10 +17,10 @@ services:
     ports:
       - "127.0.0.1:10001:8000"
     volumes:
-      - /var/data/services/paperless-ngx/data:/usr/src/paperless/data
-      - /var/data/services/paperless-ngx/media:/usr/src/paperless/media
-      - /var/data/services/paperless-ngx/export:/usr/src/paperless/export
-      - /var/data/services/paperless-ngx/consume:/usr/src/paperless/consume
+      - ${DATA_PATH:-/data/kerch}/paperless-ngx/data:/usr/src/paperless/data
+      - ${DATA_PATH:-/data/kerch}/paperless-ngx/media:/usr/src/paperless/media
+      - ${DATA_PATH:-/data/kerch}/paperless-ngx/export:/usr/src/paperless/export
+      - ${DATA_PATH:-/data/kerch}/paperless-ngx/consume:/usr/src/paperless/consume
     environment:
       PAPERLESS_REDIS: redis://broker:6379
       PAPERLESS_DBENGINE: sqlite

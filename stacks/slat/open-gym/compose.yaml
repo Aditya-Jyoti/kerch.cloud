@@ -1,0 +1,45 @@
+# Open Gym on slat, private at gym.p.<DOMAIN>. Data in <DATA_PATH>/open-gym:
+#   data        users, passkeys, per-user state, session secret (back this up)
+#   uploads     photos and videos of custom exercises
+#   coach-auth  coach credentials
+services:
+  api:
+    image: ghcr.io/duartesantos8/opengym-api:latest
+    container_name: open-gym-api
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - PORT=${PORT:-3000}
+      - DATA_DIR=/data
+    volumes:
+      - ${DATA_PATH:-/data/kerch}/open-gym/data:/data
+      - ${DATA_PATH:-/data/kerch}/open-gym/uploads:/uploads
+      - ${DATA_PATH:-/data/kerch}/open-gym/coach-auth:/coach-auth
+
+  web:
+    image: ghcr.io/duartesantos8/opengym-web:latest
+    container_name: open-gym-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      - BACKEND=${BACKEND:-api}
+      - PORT=${PORT:-3000}
+      # MEDIA_VIDEO_MAX_MB (100 by default), which the api service reads from .env.
+      - MEDIA_UPLOAD_MAX=${MEDIA_UPLOAD_MAX:-112m}
+    # default: reaches the api; proxy: reached by Traefik
+    networks:
+      - default
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.open-gym.rule=Host(`gym.p.${DOMAIN:-kerch.cloud}`)
+      - traefik.http.routers.open-gym.entrypoints=private
+      - traefik.http.services.open-gym.loadbalancer.server.port=80
+
+networks:
+  proxy:
+    external: true

@@ -1,4 +1,4 @@
-# Memos on blackveil, as it ran before Arcane (data in /var/data/services).
+# Memos on blackveil. Data in <DATA_PATH>/memos/data.
 # Published on localhost only; Tailscale Serve fronts it at memos.<tailnet>.ts.net
 # (tailscale serve config on blackveil, svc:memos -> 127.0.0.1:10002).
 services:
@@ -9,7 +9,7 @@ services:
     ports:
       - "127.0.0.1:10002:5230"
     volumes:
-      - /var/data/services/memos/:/var/opt/memos
+      - ${DATA_PATH:-/data/kerch}/memos/data:/var/opt/memos
     environment:
       MEMOS_PORT: 5230
       MEMOS_DRIVER: sqlite
