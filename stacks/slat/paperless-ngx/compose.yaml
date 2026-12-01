@@ -3,8 +3,10 @@
 # volume only holds the task queue and can be rebuilt.
 # Login via Pocket ID (OIDC). Pocket ID client callback URL:
 #   https://paper.p.<DOMAIN>/accounts/oidc/pocket-id/login/callback/
-# New accounts can't be created through it: log in with your password once,
-# then connect Pocket ID under Profile -> Connected accounts.
+# Pocket ID is the only way in: the password form is off, the login page goes
+# straight to Pocket ID and /admin/ is blocked at Traefik. New accounts can't
+# be created through it. Locked out? On slat:
+#   docker exec -it paperless-ngx python3 manage.py changepassword <user>
 # Arcane: project name "paperless-ngx"; PAPERLESS_SECRET_KEY and the
 # PAPERLESS_OIDC_* variables set on the sync.
 services:
@@ -42,6 +44,8 @@ services:
       # OIDC via Pocket ID
       PAPERLESS_APPS: allauth.socialaccount.providers.openid_connect
       PAPERLESS_SOCIALACCOUNT_ALLOW_SIGNUPS: "false"
+      PAPERLESS_DISABLE_REGULAR_LOGIN: "true"
+      PAPERLESS_REDIRECT_LOGIN_TO_SSO: "true"
       PAPERLESS_SOCIALACCOUNT_PROVIDERS: >-
         {"openid_connect": {"OAUTH_PKCE_ENABLED": true, "APPS": [{
           "provider_id": "pocket-id", "name": "Pocket ID",
@@ -57,6 +61,13 @@ services:
       - traefik.http.routers.paperless.rule=Host(`paper.p.${DOMAIN:-kerch.cloud}`)
       - traefik.http.routers.paperless.entrypoints=private
       - traefik.http.services.paperless.loadbalancer.server.port=8000
+      # Django admin still takes a password: refuse it for everyone (longer
+      # rule, so it wins over the router above)
+      - traefik.http.routers.paperless-admin.rule=Host(`paper.p.${DOMAIN:-kerch.cloud}`) && PathPrefix(`/admin`)
+      - traefik.http.routers.paperless-admin.entrypoints=private
+      - traefik.http.routers.paperless-admin.service=paperless
+      - traefik.http.routers.paperless-admin.middlewares=paperless-deny
+      - traefik.http.middlewares.paperless-deny.ipallowlist.sourcerange=127.0.0.1/32
 
 volumes:
   redisdata:
