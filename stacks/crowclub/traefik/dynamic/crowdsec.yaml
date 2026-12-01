@@ -1,0 +1,18 @@
+# CrowdSec bouncer, applied to every router on the websecure entrypoint.
+# Stream mode: Traefik pulls the ban list from CrowdSec every minute and
+# answers banned IPs with 403. If CrowdSec is unreachable, traffic is let
+# through (updateMaxFailure -1) rather than taking every site down.
+http:
+  middlewares:
+    crowdsec:
+      plugin:
+        crowdsec:
+          enabled: true
+          crowdsecMode: stream
+          crowdsecLapiScheme: http
+          crowdsecLapiHost: crowdsec:8080
+          crowdsecLapiKey: '{{ env "CROWDSEC_BOUNCER_KEY" }}'
+          updateMaxFailure: -1
+          # Never block tailnet clients.
+          clientTrustedIPs:
+            - 100.64.0.0/10

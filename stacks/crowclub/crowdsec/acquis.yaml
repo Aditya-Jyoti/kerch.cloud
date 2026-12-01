@@ -1,0 +1,6 @@
+# Read the traefik container's output (its access log goes to stdout).
+source: docker
+container_name:
+  - traefik
+labels:
+  type: traefik

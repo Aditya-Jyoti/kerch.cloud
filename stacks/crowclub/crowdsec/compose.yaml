@@ -1,0 +1,31 @@
+# CrowdSec (crowclub, edge). Reads Traefik's access log from its container
+# output, detects scans and brute force, and keeps the ban list. Traefik
+# enforces it with the bouncer plugin (../traefik/dynamic/crowdsec.yaml).
+# Publishes no ports; Traefik reaches it on the proxy network.
+# Arcane: sync with "Sync Files" on, so acquis.yaml is copied next to this file.
+services:
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.8.2
+    container_name: crowdsec
+    restart: unless-stopped
+    environment:
+      COLLECTIONS: crowdsecurity/traefik
+      # Registers Traefik's bouncer with this key on start. Same value as on
+      # the traefik project.
+      BOUNCER_KEY_traefik: ${CROWDSEC_BOUNCER_KEY:?}
+      TZ: Asia/Kolkata
+    volumes:
+      - ./acquis.yaml:/etc/crowdsec/acquis.d/traefik.yaml:ro
+      - crowdsec_config:/etc/crowdsec
+      - crowdsec_data:/var/lib/crowdsec/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - proxy
+
+volumes:
+  crowdsec_config:
+  crowdsec_data:
+
+networks:
+  proxy:
+    external: true

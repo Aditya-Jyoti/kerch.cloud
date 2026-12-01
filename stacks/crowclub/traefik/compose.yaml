@@ -2,6 +2,7 @@
 # - Terminates public TLS for everything on the internet (Let's Encrypt, HTTP-01).
 # - Routes to containers on this box via Docker labels.
 # - Routes to services at home through the tailnet, using the files in ./dynamic
+# - Blocks IPs that CrowdSec bans (../crowdsec), via the bouncer plugin.
 #   (home only accepts slat:8080 from the edge, per the Tailscale ACL).
 # Arcane: sync with "Sync Files" on, so ./dynamic is copied next to this file.
 services:
@@ -31,11 +32,19 @@ services:
 
       - "--entryPoints.websecure.address=:443"
       - "--entryPoints.websecure.http.tls.certResolver=letsencrypt"
+      - "--entryPoints.websecure.http.middlewares=crowdsec@file"
 
       # WebSocket / long-lived connection timeouts
       - "--entryPoints.websecure.transport.respondingTimeouts.readTimeout=0"
       - "--entryPoints.websecure.transport.respondingTimeouts.writeTimeout=0"
       - "--entryPoints.websecure.transport.respondingTimeouts.idleTimeout=0"
+
+      # Access log to stdout, where CrowdSec reads it
+      - "--accesslog=true"
+
+      # CrowdSec bouncer (configured in ./dynamic/crowdsec.yaml)
+      - "--experimental.plugins.crowdsec.modulename=github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin"
+      - "--experimental.plugins.crowdsec.version=v1.8.2"
 
       - "--certificatesresolvers.letsencrypt.acme.email=${EMAIL:?}"
       - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
@@ -51,6 +60,7 @@ services:
 
     environment:
       DOMAIN: ${DOMAIN:-kerch.cloud}
+      CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:?}
 
     volumes:
       - traefik_letsencrypt:/letsencrypt
