@@ -5,12 +5,14 @@
 services:
   broker:
     image: docker.io/valkey/valkey:9-alpine
+    container_name: paperless-ngx-broker
     restart: unless-stopped
     volumes:
       - redisdata:/data
 
   webserver:
     image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    container_name: paperless-ngx
     restart: unless-stopped
     depends_on:
       - broker
