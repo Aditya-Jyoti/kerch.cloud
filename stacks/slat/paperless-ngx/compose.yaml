@@ -1,11 +1,16 @@
 # Paperless-ngx on slat, private at paper.p.<DOMAIN>.
 # Data in <DATA_PATH>/paperless-ngx/{data,media,export,consume}; the Redis
 # volume only holds the task queue and can be rebuilt.
-# Arcane: project name "paperless-ngx", PAPERLESS_SECRET_KEY set on the sync.
+# Login via Pocket ID (OIDC). Pocket ID client callback URL:
+#   https://paper.p.<DOMAIN>/accounts/oidc/pocket-id/login/callback/
+# New accounts can't be created through it: log in with your password once,
+# then connect Pocket ID under Profile -> Connected accounts.
+# Arcane: project name "paperless-ngx"; PAPERLESS_SECRET_KEY and the
+# PAPERLESS_OIDC_* variables set on the sync.
 services:
   broker:
     image: docker.io/valkey/valkey:9-alpine
-    container_name: paperless-ngx-broker
+    container_name: broker
     restart: unless-stopped
     volumes:
       - redisdata:/data
@@ -34,6 +39,15 @@ services:
       PAPERLESS_THREADS_PER_WORKER: "1"
       PAPERLESS_OCR_MODE: auto
       PAPERLESS_FILENAME_FORMAT: "{{ created_year }}/{{ correspondent }}/{{ title }}"
+      # OIDC via Pocket ID
+      PAPERLESS_APPS: allauth.socialaccount.providers.openid_connect
+      PAPERLESS_SOCIALACCOUNT_ALLOW_SIGNUPS: "false"
+      PAPERLESS_SOCIALACCOUNT_PROVIDERS: >-
+        {"openid_connect": {"OAUTH_PKCE_ENABLED": true, "APPS": [{
+          "provider_id": "pocket-id", "name": "Pocket ID",
+          "client_id": "${PAPERLESS_OIDC_CLIENT_ID:?}",
+          "secret": "${PAPERLESS_OIDC_CLIENT_SECRET:?}",
+          "settings": {"server_url": "https://id.${DOMAIN:-kerch.cloud}"}}]}}
     # default: reaches the broker; proxy: reached by Traefik
     networks:
       - default
