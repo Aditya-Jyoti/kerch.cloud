@@ -72,6 +72,12 @@ services:
       - path: .env
         required: false
 
+    # Hostinger's nameservers take minutes to serve the challenge TXT record;
+    # lego's default 60s wait is too short.
+    environment:
+      HOSTINGER_PROPAGATION_TIMEOUT: ${HOSTINGER_PROPAGATION_TIMEOUT:-600}
+      HOSTINGER_POLLING_INTERVAL: ${HOSTINGER_POLLING_INTERVAL:-15}
+
     volumes:
       - traefik_letsencrypt:/letsencrypt
       - ./dynamic:/etc/traefik/dynamic:ro
