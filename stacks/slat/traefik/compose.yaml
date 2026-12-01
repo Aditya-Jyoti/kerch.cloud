@@ -32,6 +32,11 @@ services:
       - "--providers.file.directory=/etc/traefik/dynamic"
       - "--providers.file.watch=true"
 
+      # Plain HTTP on the tailnet: redirect to https, so a typed hostname works.
+      - "--entryPoints.web.address=:80"
+      - "--entryPoints.web.http.redirections.entryPoint.to=private"
+      - "--entryPoints.web.http.redirections.entryPoint.scheme=https"
+
       # Private: tailnet devices, *.p.<DOMAIN>
       - "--entryPoints.private.address=:443"
       - "--entryPoints.private.http.tls.certResolver=letsencrypt"
@@ -58,6 +63,7 @@ services:
     # Bound to the Tailscale IP: Docker-published ports bypass UFW, so binding
     # to 0.0.0.0 would expose this on the LAN.
     ports:
+      - "${TAILSCALE_IP:?}:80:80"
       - "${TAILSCALE_IP:?}:443:443"
       - "${TAILSCALE_IP:?}:8080:8080"
 
