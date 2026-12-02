@@ -1,0 +1,78 @@
+services:
+  db:
+    image: mariadb:10.11
+    container_name: seafile-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${INIT_SEAFILE_MYSQL_ROOT_PASSWORD:?}
+      MYSQL_LOG_CONSOLE: "true"
+      MARIADB_AUTO_UPGRADE: "1"
+    volumes:
+      - ${DATA_PATH:-/data/kerch}/seafile/mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck.sh", "--connect", "--mariadbupgrade", "--innodb_initialized"]
+      interval: 20s
+      start_period: 30s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    container_name: seafile-redis
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${SEAFILE_REDIS_PASSWORD:?}", "--save", "", "--appendonly", "no"]
+
+  seafile:
+    image: seafileltd/seafile-mc:13.0-latest
+    container_name: seafile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - ${DATA_PATH:-/data/kerch}/seafile/data:/shared
+      - ./seahub_oidc.py:/shared/seafile/conf/seahub_oidc.py:ro
+    environment:
+      SEAFILE_SERVER_HOSTNAME: files.${DOMAIN:-kerch.cloud}
+      SEAFILE_SERVER_PROTOCOL: https
+      TIME_ZONE: Asia/Kolkata
+      JWT_PRIVATE_KEY: ${SEAFILE_JWT_PRIVATE_KEY:?}
+      SEAFILE_MYSQL_DB_HOST: db
+      SEAFILE_MYSQL_DB_PORT: "3306"
+      SEAFILE_MYSQL_DB_USER: seafile
+      SEAFILE_MYSQL_DB_PASSWORD: ${SEAFILE_MYSQL_DB_PASSWORD:?}
+      SEAFILE_MYSQL_DB_CCNET_DB_NAME: ccnet_db
+      SEAFILE_MYSQL_DB_SEAFILE_DB_NAME: seafile_db
+      SEAFILE_MYSQL_DB_SEAHUB_DB_NAME: seahub_db
+      # First start only
+      INIT_SEAFILE_MYSQL_ROOT_PASSWORD: ${INIT_SEAFILE_MYSQL_ROOT_PASSWORD:?}
+      INIT_SEAFILE_ADMIN_EMAIL: ${EMAIL:?}
+      INIT_SEAFILE_ADMIN_PASSWORD: ${INIT_SEAFILE_ADMIN_PASSWORD:?}
+      CACHE_PROVIDER: redis
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${SEAFILE_REDIS_PASSWORD:?}
+      ENABLE_GO_FILESERVER: "true"
+      ENABLE_SEADOC: "false"
+      ENABLE_NOTIFICATION_SERVER: "false"
+      SEAFILE_LOG_TO_STDOUT: "true"
+      # Read by ./seahub_oidc.py
+      SEAFILE_OIDC_CLIENT_ID: ${SEAFILE_OIDC_CLIENT_ID:?}
+      SEAFILE_OIDC_CLIENT_SECRET: ${SEAFILE_OIDC_CLIENT_SECRET:?}
+      SEAFILE_OIDC_ISSUER: https://id.${DOMAIN:-kerch.cloud}
+    # default: reaches db and redis; proxy: reached by Traefik
+    networks:
+      - default
+      - proxy
+    labels:
+      - traefik.enable=true
+      # Public, from the edge only
+      - traefik.http.routers.seafile-public.rule=Host(`files.${DOMAIN:-kerch.cloud}`)
+      - traefik.http.routers.seafile-public.entrypoints=public
+      - traefik.http.services.seafile.loadbalancer.server.port=80
+
+networks:
+  proxy:
+    external: true

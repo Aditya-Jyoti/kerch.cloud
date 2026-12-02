@@ -23,10 +23,8 @@ http:
         servers:
           - url: http://slat.tail44f27b.ts.net:8080
 
-  # Enable when the public home stacks exist:
-  #
-  # routers:
-  #   home-public:
-  #     rule: Host(`vlog.{{ env "DOMAIN" }}`) || Host(`karakeep.{{ env "DOMAIN" }}`)
-  #     entryPoints: [websecure]
-  #     service: home
+  routers:
+    home-public:
+      rule: Host(`files.{{ env "DOMAIN" }}`)
+      entryPoints: [websecure]
+      service: home
