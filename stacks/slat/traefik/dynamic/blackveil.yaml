@@ -38,12 +38,14 @@ http:
       service: bacchat-cloud
 
 {{ if env "BACCHAT_MCP_TOKEN" }}
-    # Bacchat MCP for Claude, same pattern as brain below: only requests with
-    # the header  Authorization: Bearer <BACCHAT_MCP_TOKEN>  match. Set
-    # BACCHAT_MCP_TOKEN on slat's traefik project and on blackveil's bacchat
-    # project in Arcane (the MCP checks it again itself).
+    # Bacchat MCP for Claude. Only requests carrying the token match, either as
+    # the header  Authorization: Bearer <BACCHAT_MCP_TOKEN>  or in the path
+    # https://bacchat.<DOMAIN>/<BACCHAT_MCP_TOKEN>/mcp  (claude.ai's custom
+    # connector takes only a URL). Set BACCHAT_MCP_TOKEN on slat's traefik
+    # project and on blackveil's bacchat project in Arcane (the MCP checks it
+    # again itself).
     bacchat-mcp-public:
-      rule: Host(`bacchat.{{ env "DOMAIN" }}`) && Header(`Authorization`, `Bearer {{ env "BACCHAT_MCP_TOKEN" }}`)
+      rule: Host(`bacchat.{{ env "DOMAIN" }}`) && (Header(`Authorization`, `Bearer {{ env "BACCHAT_MCP_TOKEN" }}`) || Path(`/{{ env "BACCHAT_MCP_TOKEN" }}/mcp`))
       entryPoints: [public]
       service: bacchat-mcp
 {{ end }}
