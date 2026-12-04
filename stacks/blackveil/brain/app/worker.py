@@ -24,33 +24,26 @@ def forget(con, rel):
     con.execute("DELETE FROM chunks WHERE path=?", (rel,))
 
 
-def related(con, rel, n=3):  # notes whose chunks sit closest to this note's chunks
-    best = {}
-    for (v,) in con.execute("SELECT v.embedding FROM vec v JOIN chunks c ON c.id=v.rowid WHERE c.path=?", (rel,)):
-        for p, d in con.execute("""SELECT c.path, v.distance FROM vec v JOIN chunks c ON c.id=v.rowid
-                                   WHERE v.embedding MATCH ? AND k=10""", (v,)):
-            if p != rel: best[p] = min(d, best.get(p, d))
-    return sorted(best, key=best.get)[:n]
+SETTLE = int(os.environ.get("SETTLE", "600"))  # only touch a note once it has been quiet this long
 
 
 def process(con, path):
+    if time.time() - path.stat().st_mtime < SETTLE: return  # still being written; next pass
     rel = str(path.relative_to(VAULT)); text = path.read_text(errors="ignore")
     h = hashlib.sha256(text.encode()).hexdigest()
     row = con.execute("SELECT hash FROM notes WHERE path=?", (rel,)).fetchone()
     if row and row[0] == h: return
-    meta = chat_json(PROMPT.format(title=path.stem, body=text[:24000]))
+    daily = path.parent == daily_cfg()[0]  # daily notes: searchable, but no summary
+    meta = {} if daily else chat_json(PROMPT.format(title=path.stem, body=text[:24000]))
     forget(con, rel)
     cs = chunks(text); vecs = embed([c[1][:4000] for c in cs]) if cs else []
     for (heading, body), v in zip(cs, vecs):
         cid = con.execute("INSERT INTO chunks(path,heading,text) VALUES(?,?,?)", (rel, heading, body)).lastrowid
         con.execute("INSERT INTO vec(rowid, embedding) VALUES(?,?)", (cid, sqlite_vec.serialize_float32(v)))
+    summary = "\n".join([meta.get("summary", "")] + [f"- {k}" for k in meta.get("key_points", [])]).strip()
     con.execute("REPLACE INTO notes VALUES(?,?,?,?,?)",
-                (rel, h, meta.get("summary", ""), json.dumps(meta.get("tags", [])), datetime.now().isoformat()))
+                (rel, h, summary, json.dumps(meta.get("tags", [])), datetime.now().isoformat()))
     con.commit()
-    out = VAULT / "summaries" / rel; out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("---\nsource: \"[[" + rel[:-3] + "]]\"\ntags: " + json.dumps(meta.get("tags", [])) + "\n---\n\n"
-                   + meta.get("summary", "") + "\n\n" + "\n".join(f"- {k}" for k in meta.get("key_points", []))
-                   + "\n\n## Related\n" + "\n".join(f"- [[{r[:-3]}]]" for r in related(con, rel)) + "\n")
     print("indexed", rel, flush=True)
 
 
@@ -65,6 +58,5 @@ if __name__ == "__main__":
         for (rel,) in con.execute("SELECT path FROM notes").fetchall():  # deleted notes
             if rel not in seen:
                 forget(con, rel); con.execute("DELETE FROM notes WHERE path=?", (rel,)); con.commit()
-                (VAULT / "summaries" / rel).unlink(missing_ok=True)
                 print("deleted", rel, flush=True)
         time.sleep(int(os.environ.get("INTERVAL", "120")))

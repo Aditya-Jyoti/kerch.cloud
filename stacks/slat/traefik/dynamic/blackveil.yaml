@@ -29,8 +29,25 @@ http:
       middlewares: [tinyauth, syncthing-auth]
       service: syncthing
 
+{{ if env "BRAIN_TOKEN" }}
+    # Brain MCP server for Claude (claude.ai web/phone connect from Anthropic's
+    # cloud, so this is public via crowclub). Only requests carrying the token
+    # match; anything else gets a 404. In the claude.ai connector, add the
+    # request header  Authorization: Bearer <BRAIN_TOKEN>.  BRAIN_TOKEN
+    # (`openssl rand -hex 32`) is set on slat's traefik project in Arcane; while
+    # it is unset this router doesn't exist.
+    brain-public:
+      rule: Host(`brain.{{ env "DOMAIN" }}`) && Header(`Authorization`, `Bearer {{ env "BRAIN_TOKEN" }}`)
+      entryPoints: [public]
+      service: brain
+{{ end }}
+
   services:
     syncthing:
       loadBalancer:
         servers:
           - url: http://blackveil.tail44f27b.ts.net:8384
+    brain:
+      loadBalancer:
+        servers:
+          - url: http://blackveil.tail44f27b.ts.net:8765

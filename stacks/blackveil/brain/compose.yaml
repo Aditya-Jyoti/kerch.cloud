@@ -1,8 +1,11 @@
-# Brain on blackveil: summarises the Obsidian vault into summaries/ and lets
-# Claude search it over MCP (tailnet only, no auth, so never give it a route).
-# Index in <DATA_PATH>/brain/brain.db; delete it to re-index everything.
+# Brain on blackveil: indexes the notes (summaries + embeddings, kept only in
+# <DATA_PATH>/brain/brain.db, never written into the vault) and serves them to
+# Claude over MCP. Delete brain.db to re-index everything.
+# Reached on the tailnet at blackveil:8765/mcp (no auth), and publicly at
+# https://brain.<DOMAIN>/mcp only with the BRAIN_TOKEN header (slat's Traefik).
 # Before the first deploy, on blackveil: install -d -o 1000 -g 1000 /data/kerch/brain
-# Arcane: project "brain"; TAILSCALE_IP and VAULT_PATH set on the sync.
+# Arcane: project "brain"; VAULT_PATH = the synced notes folder.
+# Notes are picked up once unchanged for SETTLE seconds (default 600).
 services:
   worker:
     container_name: brain-worker
@@ -10,7 +13,10 @@ services:
     image: kerch/brain:local
     command: python worker.py
     restart: unless-stopped
-    environment: { OLLAMA_URL: "http://slat.tail44f27b.ts.net:11434" }
+    environment: &env
+      OLLAMA_URL: http://slat.tail44f27b.ts.net:11434
+      DAILY_DIR: ${DAILY_DIR:-Brain Dump/Daily}     # daily notes folder, inside VAULT_PATH
+      DAILY_FORMAT: ${DAILY_FORMAT:-DD-MM-YY}        # their file names (Obsidian date format)
     volumes: ["${VAULT_PATH:?}:/vault", "${DATA_PATH:-/data/kerch}/brain:/data"]
     user: "1000:1000"
   mcp:
@@ -19,7 +25,7 @@ services:
     image: kerch/brain:local
     command: python mcp_server.py
     restart: unless-stopped
-    environment: { OLLAMA_URL: "http://slat.tail44f27b.ts.net:11434" }
+    environment: *env
     volumes: ["${VAULT_PATH:?}:/vault", "${DATA_PATH:-/data/kerch}/brain:/data"]
-    ports: ["${TAILSCALE_IP:-100.69.97.92}:8765:8765"]     # tailnet only, no auth, so never public
+    ports: ["${TAILSCALE_IP:-100.69.97.92}:8765:8765"]     # tailnet only; public only via slat Traefik + token
     user: "1000:1000"

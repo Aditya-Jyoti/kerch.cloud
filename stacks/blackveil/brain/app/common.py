@@ -1,4 +1,5 @@
-import json, os, sqlite3
+import json, os, re, sqlite3
+from datetime import datetime
 from pathlib import Path
 
 import httpx, sqlite_vec
@@ -8,7 +9,8 @@ OLLAMA  = os.environ.get("OLLAMA_URL", "http://slat.tail44f27b.ts.net:11434")
 CHAT_M  = os.environ.get("CHAT_MODEL", "qwen3:4b")
 EMB_M   = os.environ.get("EMBED_MODEL", "nomic-embed-text")
 DB_PATH = os.environ.get("DB_PATH", "/data/brain.db")
-SKIP    = {"summaries", ".stfolder", ".stversions", ".obsidian", ".trash"}
+SKIP    = {"summaries", ".stfolder", ".stversions", ".obsidian", ".trash", "Templates", "_template"}
+DONE    = set("xX-")  # checkbox markers that count as done (rollover plugin's doneStatusMarkers)
 
 
 def db():
@@ -46,3 +48,35 @@ def inside_vault(rel: str) -> Path:
     p = (VAULT / rel).resolve()
     if VAULT.resolve() not in p.parents: raise ValueError("outside vault")
     return p
+
+
+def daily_cfg():
+    """(folder, strptime format) of the daily notes. Obsidian's own config isn't synced, so env."""
+    fmt = os.environ.get("DAILY_FORMAT", "YYYY-MM-DD")
+    fmt = fmt.replace("YYYY", "%Y").replace("YY", "%y").replace("MM", "%m").replace("DD", "%d")
+    return VAULT / os.environ.get("DAILY_DIR", "Daily"), fmt
+
+
+def daily_notes():
+    """[(date, path)] of the daily notes, oldest first."""
+    folder, fmt = daily_cfg(); out = []
+    for p in folder.glob("*.md"):
+        try: out.append((datetime.strptime(p.stem, fmt).date(), p))
+        except ValueError: pass
+    return sorted(out)
+
+
+TODO = re.compile(r"^(\s*)[-*+] \[(.)\] (.*\S)")
+
+
+def todos_in(text):
+    """Checkbox items in a note: [{text, parent, done}]; parent is the item it is nested under."""
+    out, stack = [], []
+    for line in text.splitlines():
+        m = TODO.match(line)
+        if not m: continue
+        ind = len(m[1].expandtabs(4))
+        while stack and stack[-1][0] >= ind: stack.pop()
+        out.append({"text": m[3].strip(), "parent": stack[-1][1] if stack else None, "done": m[2] in DONE})
+        stack.append((ind, m[3].strip()))
+    return out

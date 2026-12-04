@@ -1,4 +1,5 @@
 import json
+from datetime import date
 
 import sqlite_vec
 from mcp.server.mcpserver import MCPServer
@@ -30,6 +31,30 @@ def recent(n: int = 10) -> list[dict]:
     """Most recently indexed notes with their one-line summaries."""
     rows = db().execute("SELECT path, summary, tags, updated FROM notes ORDER BY updated DESC LIMIT ?", (n,))
     return [{"path": p, "summary": s, "tags": json.loads(t), "updated": u} for p, s, t, u in rows]
+
+
+@mcp.tool()
+def todos() -> dict:
+    """My todos, read live from the daily notes. `open`: the current list (latest daily note), each with
+    `since` (first daily note it appeared in) and `days_open` (how long it has been rolling over, i.e. backlog).
+    `done`: ticked in the latest note. `dropped`: open in an earlier note, gone from the latest without being ticked."""
+    notes = daily_notes()
+    if not notes: return {"error": "no daily notes found"}
+    first, done_ever = {}, set()
+    for d, p in notes:
+        for t in todos_in(p.read_text(errors="ignore")):
+            k = (t["parent"], t["text"]); first.setdefault(k, d)
+            if t["done"]: done_ever.add(k)
+    day, latest = notes[-1]
+    cur = todos_in(latest.read_text(errors="ignore")); cur_keys = {(t["parent"], t["text"]) for t in cur}
+
+    def item(k):
+        return {"text": k[1], "parent": k[0], "since": first[k].isoformat(), "days_open": (date.today() - first[k]).days}
+    return {"note": str(latest.relative_to(VAULT)), "date": day.isoformat(),
+            "open": [item((t["parent"], t["text"])) for t in cur if not t["done"]],
+            "done": [{"text": t["text"], "parent": t["parent"]} for t in cur if t["done"]],
+            "dropped": sorted((item(k) for k in first if k not in cur_keys and k not in done_ever),
+                              key=lambda i: i["since"])}
 
 
 @mcp.tool()
