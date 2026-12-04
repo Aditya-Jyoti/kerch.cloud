@@ -12,11 +12,21 @@ http:
       forwardAuth:
         address: http://crowclub.tail44f27b.ts.net:3000/api/auth/traefik
 
+    # Logs in to Syncthing's own GUI password for you, after Tinyauth has let
+    # the request through. SYNCTHING_GUI_AUTH is base64 of "user:password"
+    # (`printf 'user:password' | base64`), set on slat's traefik project in
+    # Arcane. The password stops tailnet devices that hit blackveil:8384
+    # directly, skipping Tinyauth.
+    syncthing-auth:
+      headers:
+        customRequestHeaders:
+          Authorization: 'Basic {{ env "SYNCTHING_GUI_AUTH" }}'
+
   routers:
     syncthing:
       rule: Host(`sync.p.{{ env "DOMAIN" }}`)
       entryPoints: [private]
-      middlewares: [tinyauth]
+      middlewares: [tinyauth, syncthing-auth]
       service: syncthing
 
   services:
