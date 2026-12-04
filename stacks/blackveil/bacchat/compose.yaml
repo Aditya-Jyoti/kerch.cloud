@@ -8,7 +8,7 @@
 #   still join with a pairing code from the phone.
 # mcp: pairs as a device, decrypts the backup in memory with the passphrase,
 #   answers read-only tools. Public at https://bacchat.<DOMAIN>/mcp only with the
-#   BACCHAT_MCP_TOKEN header or at /<token>/mcp (slat's Traefik).
+#   BACCHAT_MCP_TOKEN header (slat's Traefik), like brain.
 #
 # Before the first deploy, on blackveil: install -d -o 1000 -g 1000 /data/kerch/bacchat
 # Arcane: project "bacchat". Variables (never in git):
