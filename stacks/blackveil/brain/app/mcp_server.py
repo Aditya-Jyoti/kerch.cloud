@@ -1,0 +1,45 @@
+import json
+
+import sqlite_vec
+from mcp.server.mcpserver import MCPServer
+
+from common import *
+
+mcp = MCPServer("brain")
+
+
+@mcp.tool()
+def search(query: str, k: int = 8) -> list[dict]:
+    """Semantic search across my notes. Returns matching passages with their note path and summary."""
+    con = db(); v = embed([query])[0]
+    rows = con.execute("""SELECT c.path, c.heading, c.text, v.distance, n.summary
+                          FROM vec v JOIN chunks c ON c.id=v.rowid LEFT JOIN notes n ON n.path=c.path
+                          WHERE v.embedding MATCH ? AND k=? ORDER BY v.distance""",
+                       (sqlite_vec.serialize_float32(v), k)).fetchall()
+    return [{"path": p, "heading": h, "text": t[:1500], "distance": d, "summary": s} for p, h, t, d, s in rows]
+
+
+@mcp.tool()
+def read(path: str) -> str:
+    """Read a full note by its vault-relative path."""
+    return inside_vault(path).read_text()
+
+
+@mcp.tool()
+def recent(n: int = 10) -> list[dict]:
+    """Most recently indexed notes with their one-line summaries."""
+    rows = db().execute("SELECT path, summary, tags, updated FROM notes ORDER BY updated DESC LIMIT ?", (n,))
+    return [{"path": p, "summary": s, "tags": json.loads(t), "updated": u} for p, s, t, u in rows]
+
+
+@mcp.tool()
+def save_note(folder: str, title: str, content: str) -> str:
+    """Save a new markdown note into the vault (e.g. folder='ideas'). Never overwrites an existing note."""
+    p = inside_vault(f"{folder}/{title}.md")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "x") as f: f.write(content)  # "x" fails if the note already exists
+    return str(p.relative_to(VAULT.resolve()))
+
+
+if __name__ == "__main__":
+    mcp.run("streamable-http", host="0.0.0.0", port=8765)

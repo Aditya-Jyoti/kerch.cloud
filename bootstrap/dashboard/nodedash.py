@@ -454,15 +454,62 @@ def node_containers_panel(state, node, width, height):
                  border_style="grey58" if node.up else "red", box=box.ROUNDED, padding=(0, 1))
 
 
+GPU_PANEL_H = 5  # 3 lines + border
+
+
+def gpu_panel(node, width):
+    """GPU utilisation, VRAM, temperature and power, for nodes that report a GPU."""
+    inner = width - 4
+    label_w, value_w = 5, 17
+    bw = max(6, inner - label_w - value_w - 2)
+    g = node.data["gpu"][0]
+
+    def row(label, b, value, vstyle=""):
+        t = Text().append(f"{label:<{label_w}}", style="bold cyan")
+        t.append_text(b)
+        t.append(f"  {value:>{value_w}}", style=vstyle)
+        return t
+
+    if "error" in g:
+        lines = [Text(f"nvidia-smi: {g['error']}"[:inner], style="red")]
+    else:
+        util = g.get("util") or 0.0
+        vp = 100 * g["mem_used"] / max(1, g["mem_total"])
+        temp, power = g.get("temp"), g.get("power")
+        tstyle = "red" if temp and temp >= 85 else ("yellow" if temp and temp >= 75 else "")
+        extra = Text().append(f"{temp:.0f}°C" if temp is not None else "", style=tstyle)
+        if power is not None:
+            extra.append(f"   {power:.0f} W", style="grey74")
+        lines = [
+            row("GPU", bar(util, bw), f"{util:5.1f}%", level(util)),
+            row("VRAM", bar(vp, bw), f"{human(g['mem_used'])}/{human(g['mem_total'])}", level(vp)),
+            Text().append(f"{'TEMP':<{label_w}}", style="bold cyan").append_text(extra),
+        ]
+    title = Text().append("● " if node.up else "○ ", style="green" if node.up else "red")
+    title.append(f"{node.name} GPU", style="bold white")
+    if "name" in g:
+        title.append(f"  {g['name'].replace('NVIDIA ', '')}", style="grey74")
+    return Panel(Group(*lines), title=title, title_align="left", height=GPU_PANEL_H, width=width,
+                 border_style="grey58" if node.up else "red", box=box.ROUNDED, padding=(0, 1))
+
+
 def containers_section(state, nodes_rows, pw, height):
-    """Container panels per node, in the same columns as the node panels above."""
+    """Container panels per node, in the same columns as the node panels above.
+    A node with a GPU (slat) gets a GPU panel above its containers."""
     each = max(5, height // max(1, len(nodes_rows)))
     grids = []
     for chunk in nodes_rows:
         grid = Table.grid(padding=0)
         for _ in chunk:
             grid.add_column(width=pw)
-        grid.add_row(*[node_containers_panel(state, nd, pw, each) for nd in chunk])
+        cells = []
+        for nd in chunk:
+            if nd.data and nd.data.get("gpu"):
+                cells.append(Group(gpu_panel(nd, pw),
+                                   node_containers_panel(state, nd, pw, max(5, each - GPU_PANEL_H))))
+            else:
+                cells.append(node_containers_panel(state, nd, pw, each))
+        grid.add_row(*cells)
         grids.append(grid)
     return Group(*grids)
 

@@ -19,12 +19,13 @@
 #   --manager-url URL      Arcane manager URL for agents (e.g. https://docker.p.kerch.cloud)
 #   --agent-token TOKEN    Arcane enrollment token for agents
 #   --dashboard            stateless only: kiosk TUI dashboard on the local monitor
+#   --gpu                  primary only: NVIDIA driver + Container Toolkit (reboot after)
 #   --only STEPS           run only these comma-separated steps
 #   --skip STEPS           skip these comma-separated steps
 #   --yes                  don't ask before closing public SSH
 #
 # Steps, in order:
-#   base user system tailscale ssh firewall updates docker arcane nodestat
+#   base user system tailscale ssh firewall updates docker gpu arcane nodestat
 #   backup dashboard check
 set -euo pipefail
 
@@ -32,7 +33,7 @@ REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ASSETS="$REPO_DIR/bootstrap"
 
 ROLE="" HOSTNAME_NEW="" ADMIN=aditya SSH_KEY="" TS_AUTHKEY="" TS_TAGS=""
-MANAGER_URL="" AGENT_TOKEN="" DASHBOARD=0 ONLY="" SKIP="" YES=0
+MANAGER_URL="" AGENT_TOKEN="" DASHBOARD=0 GPU=0 ONLY="" SKIP="" YES=0
 TIMEZONE=Asia/Kolkata
 DATA_PATH=/data/kerch
 NODESTAT_PORT=9123
@@ -48,7 +49,7 @@ info() { printf '    %s\n' "$*"; }
 warn() { printf '\033[1;33m    ! %s\033[0m\n' "$*"; }
 die()  { printf '\033[1;31mxx %s\033[0m\n' "$*" >&2; exit 1; }
 
-usage() { sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 want() { # run step $1?
   local s=",$1,"
@@ -86,6 +87,7 @@ while [ $# -gt 0 ]; do
     --manager-url) MANAGER_URL=$2; shift 2 ;;
     --agent-token) AGENT_TOKEN=$2; shift 2 ;;
     --dashboard) DASHBOARD=1; shift ;;
+    --gpu) GPU=1; shift ;;
     --only) ONLY=$2; shift 2 ;;
     --skip) SKIP=$2; shift 2 ;;
     --yes|-y) YES=1; shift ;;
@@ -168,6 +170,11 @@ step_system() {
       | write_if_changed /etc/systemd/journald.conf.d/10-size.conf 0644; then
     systemctl restart systemd-journald
   fi
+
+  # Containers publish ports on the Tailscale IP. At boot Docker can start before
+  # tailscaled has that IP, and the bind fails ("cannot assign requested address"),
+  # leaving those containers stopped. Allow binding to an address not yet up.
+  echo 'net.ipv4.ip_nonlocal_bind = 1' | write_if_changed /etc/sysctl.d/30-nonlocal-bind.conf 0644 || true
 
   # no LLMNR listener on any interface
   if printf '[Resolve]\nLLMNR=no\n' | write_if_changed /etc/systemd/resolved.conf.d/10-no-llmnr.conf 0644; then
@@ -307,6 +314,35 @@ step_docker() {
   install -d -m 755 /opt/arcane/projects
   chown -R 1000:1000 /opt/arcane/projects
   info "docker $(docker version -f '{{.Server.Version}}'), network 'proxy', data at $DATA_PATH"
+}
+
+step_gpu() {
+  [ "$GPU" -eq 1 ] && [ "$ROLE" = primary ] || return 0
+  log "gpu: NVIDIA driver and Container Toolkit"
+  # Debian's driver is in contrib/non-free (non-free-firmware is on by default).
+  write_if_changed /etc/apt/sources.list.d/debian-nonfree.sources 0644 <<EOF || true
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: $VERSION_CODENAME $VERSION_CODENAME-updates
+Components: contrib non-free
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+  local key=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+  command -v gpg >/dev/null || apt_install gnupg
+  [ -s "$key" ] || curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | gpg --dearmor -o "$key"
+  curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
+    | sed "s#deb https://#deb [signed-by=$key] https://#" \
+    | write_if_changed /etc/apt/sources.list.d/nvidia-container-toolkit.list 0644 || true
+  apt-get update -qq
+  apt_install linux-headers-amd64 nvidia-driver firmware-misc-nonfree nvidia-container-toolkit
+  nvidia-ctk runtime configure --runtime=docker >/dev/null
+  systemctl restart docker
+  # nodestat-agent reads nvidia-smi for the dashboard; its sandbox hides /dev otherwise.
+  if printf '[Service]\nPrivateDevices=no\n' | write_if_changed /etc/systemd/system/nodestat-agent.service.d/gpu.conf 0644; then
+    systemctl daemon-reload
+    systemctl try-restart nodestat-agent || true
+  fi
+  if nvidia-smi >/dev/null 2>&1; then info "driver loaded"; else warn "reboot $HOSTNAME_NEW to load the driver, then run nvidia-smi"; fi
 }
 
 step_arcane() {
@@ -502,6 +538,7 @@ step_check() {
   chk "nodestat agent active"            "systemctl is-active nodestat-agent"
   if [ "$ROLE" = primary ]; then chk "arcane manager running" "docker ps --format '{{.Names}}' | grep -x arcane"; fi
   if [ "$ROLE" != primary ] && [ -f /opt/arcane/.env ]; then chk "arcane agent running" "docker ps --format '{{.Names}}' | grep -x arcane-agent"; fi
+  if [ "$GPU" -eq 1 ]; then chk "nvidia-smi works" "nvidia-smi"; fi
   info "listening on non-loopback addresses:"
   ss -tulpnH | awk '$5 !~ /^(127\.|\[::1\])/ {print "      " $1, $5, $7}' | sed 's/users:((//; s/,pid=[0-9]*,fd=[0-9]*//g; s/))//'
   [ "$ok" -eq 1 ] && log "done: $HOSTNAME_NEW is set up as $ROLE" || { warn "some checks failed"; return 1; }
@@ -510,6 +547,6 @@ step_check() {
 # ------------------------------------------------------------------ main
 
 log "bootstrapping $HOSTNAME_NEW as $ROLE"
-for step in base user system tailscale ssh firewall updates docker arcane nodestat backup dashboard check; do
+for step in base user system tailscale ssh firewall updates docker gpu arcane nodestat backup dashboard check; do
   if want "$step"; then "step_$step"; fi
 done

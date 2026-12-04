@@ -1,0 +1,23 @@
+# Brain on blackveil: summarises the Obsidian vault into summaries/ and lets
+# Claude search it over MCP (tailnet only, no auth, so never give it a route).
+# Index in <DATA_PATH>/brain/brain.db; delete it to re-index everything.
+# Before the first deploy, on blackveil: install -d -o 1000 -g 1000 /data/kerch/brain
+# Arcane: project "brain"; TAILSCALE_IP and VAULT_PATH set on the sync.
+services:
+  brain-worker:
+    build: .
+    image: kerch/brain:local
+    command: python worker.py
+    restart: unless-stopped
+    environment: { OLLAMA_URL: "http://slat.tail44f27b.ts.net:11434" }
+    volumes: ["${VAULT_PATH:?}:/vault", "${DATA_PATH:-/data/kerch}/brain:/data"]
+    user: "1000:1000"
+  brain-mcp:
+    build: .
+    image: kerch/brain:local
+    command: python mcp_server.py
+    restart: unless-stopped
+    environment: { OLLAMA_URL: "http://slat.tail44f27b.ts.net:11434" }
+    volumes: ["${VAULT_PATH:?}:/vault", "${DATA_PATH:-/data/kerch}/brain:/data"]
+    ports: ["${TAILSCALE_IP:?}:8765:8765"]     # tailnet only, no auth, so never public
+    user: "1000:1000"

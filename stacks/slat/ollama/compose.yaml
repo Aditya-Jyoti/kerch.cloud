@@ -1,0 +1,28 @@
+# Ollama on slat, on the GTX 1650 (4 GB VRAM). Internal API for the tailnet:
+# no Traefik route, port bound to slat's Tailscale IP only. See README.md.
+# Needs the NVIDIA driver and Container Toolkit (bootstrap.sh --gpu).
+# Models in <DATA_PATH>/ollama (re-downloadable, a few GB).
+# Arcane: project name "ollama"; TAILSCALE_IP set on the sync.
+services:
+  ollama:
+    image: ollama/ollama:0.40.21
+    container_name: ollama
+    restart: unless-stopped
+    ports:
+      - "${TAILSCALE_IP:?}:11434:11434"
+    volumes:
+      - ${DATA_PATH:-/data/kerch}/ollama:/root/.ollama
+    environment:
+      # One model in VRAM at a time; 4 GB fits qwen3:4b or the embedder, not
+      # comfortably both with long contexts. Unloads after 10 idle minutes.
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_KEEP_ALIVE: 10m
+      OLLAMA_CONTEXT_LENGTH: "8192"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

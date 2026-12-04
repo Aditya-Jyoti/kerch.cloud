@@ -8,7 +8,9 @@ import http.client
 import http.server
 import json
 import os
+import shutil
 import socket
+import subprocess
 import threading
 import time
 
@@ -135,6 +137,30 @@ def battery():
     return None
 
 
+def gpus():
+    """NVIDIA GPUs via nvidia-smi, or None on nodes without one."""
+    if not shutil.which("nvidia-smi"):
+        return None
+    fields = "name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw"
+    try:
+        out = subprocess.run(["nvidia-smi", f"--query-gpu={fields}", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=5, check=True).stdout
+    except (subprocess.SubprocessError, OSError) as e:
+        return [{"error": repr(e)[:120]}]
+
+    def num(s):
+        try:
+            return float(s)
+        except ValueError:  # "[N/A]" on some laptop GPUs (e.g. power draw)
+            return None
+    result = []
+    for line in out.strip().splitlines():
+        name, util, used, total, temp, power = [x.strip() for x in line.split(",")]
+        result.append({"name": name, "util": num(util), "mem_used": (num(used) or 0) * 2**20,
+                       "mem_total": (num(total) or 0) * 2**20, "temp": num(temp), "power": num(power)})
+    return result
+
+
 class UnixHTTPConnection(http.client.HTTPConnection):
     def __init__(self, path):
         super().__init__("localhost", timeout=5)
@@ -230,6 +256,7 @@ class Sampler:
         snap["fs"] = filesystems()
         snap["temp"] = cpu_temp()
         snap["battery"] = battery()
+        snap["gpu"] = gpus()
 
         p = self.prev
         dt = (now - p["t"]) if p else 0
