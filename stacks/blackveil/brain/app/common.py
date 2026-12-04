@@ -3,6 +3,7 @@ from datetime import datetime
 from pathlib import Path
 
 import httpx, sqlite_vec
+from mcp.server.mcpserver.exceptions import ToolError
 
 VAULT   = Path(os.environ.get("VAULT", "/vault"))
 OLLAMA  = os.environ.get("OLLAMA_URL", "http://slat.tail44f27b.ts.net:11434")
@@ -46,7 +47,7 @@ def vault_notes():
 def inside_vault(rel: str) -> Path:
     """Resolve a vault-relative path; refuse ../../etc/passwd and symlinks out."""
     p = (VAULT / rel).resolve()
-    if VAULT.resolve() not in p.parents: raise ValueError("outside vault")
+    if VAULT.resolve() not in p.parents: raise ToolError("outside vault")
     return p
 
 

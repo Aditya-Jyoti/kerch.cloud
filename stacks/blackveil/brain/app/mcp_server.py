@@ -3,6 +3,7 @@ from datetime import date
 
 import sqlite_vec
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from common import *
 
@@ -57,9 +58,48 @@ def todos() -> dict:
                               key=lambda i: i["since"])}
 
 
+def _note(path: str):
+    p = inside_vault(path if path.endswith(".md") else path + ".md")
+    if SKIP.intersection(p.relative_to(VAULT.resolve()).parts): raise ToolError("not a notes folder")
+    return p
+
+
+@mcp.tool()
+def list_folder(path: str = "") -> dict:
+    """Folders and notes in a vault folder ('' = the top). Use it to find where something belongs
+    (a journal, a places/restaurants note, ...) before writing; if nothing fits, ask me where."""
+    d = inside_vault(path) if path else VAULT.resolve()
+    if not d.is_dir(): raise ToolError("no such folder")
+    kids = sorted(c for c in d.iterdir() if not c.name.startswith(".") and c.name not in SKIP)
+    return {"folders": [c.name for c in kids if c.is_dir()], "notes": [c.name for c in kids if c.suffix == ".md"]}
+
+
+@mcp.tool()
+def append_to_note(path: str, content: str) -> str:
+    """Add markdown to the end of a note, e.g. a journal entry. Creates the note (and folders) if it
+    doesn't exist. path is vault-relative, e.g. 'Brain Dump/Journal/2026-12.md'. Existing text is never changed."""
+    p = _note(path); p.parent.mkdir(parents=True, exist_ok=True)
+    old = p.read_text() if p.exists() else ""
+    with open(p, "a") as f: f.write(("\n" if old and not old.endswith("\n") else "") + ("\n" if old else "") + content.rstrip() + "\n")
+    return str(p.relative_to(VAULT.resolve()))
+
+
+@mcp.tool()
+def edit_note(path: str, old_text: str, new_text: str) -> str:
+    """Replace one exact piece of text in an existing note, e.g. tick a todo ('- [ ] Gym' -> '- [x] Gym')
+    or fix a line. old_text must appear exactly once; read the note first to copy it exactly."""
+    p = _note(path)
+    if not p.is_file(): raise ToolError("no such note")
+    text = p.read_text()
+    n = text.count(old_text)
+    if n != 1: raise ToolError(f"old_text found {n} times, it must be exactly once")
+    p.write_text(text.replace(old_text, new_text))
+    return str(p.relative_to(VAULT.resolve()))
+
+
 @mcp.tool()
 def save_note(folder: str, title: str, content: str) -> str:
-    """Save a new markdown note into the vault (e.g. folder='ideas'). Never overwrites an existing note."""
+    """Save a new markdown note into the vault (e.g. folder='Brain Dump/Ideas'). Never overwrites an existing note."""
     p = inside_vault(f"{folder}/{title}.md")
     p.parent.mkdir(parents=True, exist_ok=True)
     with open(p, "x") as f: f.write(content)  # "x" fails if the note already exists
