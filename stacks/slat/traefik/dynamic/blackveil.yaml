@@ -1,17 +1,24 @@
 # Services on blackveil (stateless node) routed through this Traefik.
 # blackveil's containers publish their port on blackveil's Tailscale IP only;
 # add a router + service per app. Rendered as a Go template.
-#
-# Example, enable when the stack exists:
-#
-# http:
-#   routers:
-#     glance:
-#       rule: Host(`glance.p.{{ env "DOMAIN" }}`)
-#       entryPoints: [private]
-#       service: glance
-#   services:
-#     glance:
-#       loadBalancer:
-#         servers:
-#           - url: http://blackveil.tail44f27b.ts.net:8080
+http:
+  middlewares:
+    # Login check by Tinyauth, which runs on crowclub (stacks/crowclub/tinyauth).
+    # Its tinyauth@docker middleware only exists on crowclub's Traefik, so this
+    # Traefik defines its own copy, reaching Tinyauth at its public address.
+    tinyauth:
+      forwardAuth:
+        address: https://auth.{{ env "DOMAIN" }}/api/auth/traefik
+
+  routers:
+    syncthing:
+      rule: Host(`sync.p.{{ env "DOMAIN" }}`)
+      entryPoints: [private]
+      middlewares: [tinyauth]
+      service: syncthing
+
+  services:
+    syncthing:
+      loadBalancer:
+        servers:
+          - url: http://blackveil.tail44f27b.ts.net:8384

@@ -1,20 +1,3 @@
-# Public routes that live at home and are reached over the tailnet.
-#
-# The edge may only reach home on slat:8080 (Tailscale ACL), the home Traefik's
-# `public` entrypoint, so every route here points there. That Traefik picks the
-# container by the Host header, including ones on blackveil (see
-# stacks/slat/traefik/dynamic). The hop is plain HTTP inside WireGuard; public
-# TLS ends here on the edge.
-#
-# Traefik renders this file as a Go template: {{ env "DOMAIN" }} is the
-# DOMAIN variable passed to the traefik container.
-#
-# To publish a home service on the internet as <svc>.<DOMAIN>:
-#   1. On slat, give it a `<svc>-public` router with Host(`<svc>.<DOMAIN>`) on
-#      the `public` entrypoint (labels, or stacks/slat/traefik/dynamic for
-#      blackveil). Its private <svc>.p.<DOMAIN> router can stay as it is.
-#   2. Add the same hostname to the `home-public` router rule below.
-
 http:
   services:
     home:

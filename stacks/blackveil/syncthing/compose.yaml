@@ -1,0 +1,30 @@
+# Syncthing on blackveil. Data and config in <DATA_PATH>/syncthing/data.
+# Web UI at sync.p.<DOMAIN>, routed by slat's Traefik (stacks/slat/traefik/
+# dynamic/blackveil.yaml) behind a Tinyauth login. blackveil runs no Traefik,
+# so every port is published on its Tailscale IP only, never the LAN.
+#   8384       web UI, reached by slat's Traefik
+#   22000 tcp  sync connections from other devices on the tailnet
+#   22000 udp  the same over QUIC
+# Devices off the tailnet still connect through Syncthing's public relays.
+# LAN discovery (21027/udp) is left out: it uses LAN broadcasts, which the
+# Tailscale IP never gets.
+services:
+  syncthing:
+    image: syncthing/syncthing
+    container_name: syncthing
+    hostname: blackveil
+    restart: unless-stopped
+    ports:
+      - "${TAILSCALE_IP:-100.69.97.92}:8384:8384"
+      - "${TAILSCALE_IP:-100.69.97.92}:22000:22000/tcp"
+      - "${TAILSCALE_IP:-100.69.97.92}:22000:22000/udp"
+    volumes:
+      - ${DATA_PATH:-/data/kerch}/syncthing/data:/var/syncthing
+    environment:
+      - PUID=1000
+      - PGID=1000
+    healthcheck:
+      test: curl -fkLsS -m 2 127.0.0.1:8384/rest/noauth/health | grep -o --color=never OK || exit 1
+      interval: 1m
+      timeout: 10s
+      retries: 3
