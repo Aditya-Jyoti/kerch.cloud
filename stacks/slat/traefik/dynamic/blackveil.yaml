@@ -5,10 +5,12 @@ http:
   middlewares:
     # Login check by Tinyauth, which runs on crowclub (stacks/crowclub/tinyauth).
     # Its tinyauth@docker middleware only exists on crowclub's Traefik, so this
-    # Traefik defines its own copy, reaching Tinyauth at its public address.
+    # Traefik defines its own copy. It calls Tinyauth directly over the tailnet:
+    # through crowclub's public Traefik, the X-Forwarded-* headers that tell
+    # Tinyauth which page was asked for get stripped (400 Bad request).
     tinyauth:
       forwardAuth:
-        address: https://auth.{{ env "DOMAIN" }}/api/auth/traefik
+        address: http://crowclub.tail44f27b.ts.net:3000/api/auth/traefik
 
   routers:
     syncthing:

@@ -15,6 +15,11 @@ services:
       TINYAUTH_OAUTH_PROVIDERS_POCKETID_NAME: Pocket ID
       TINYAUTH_OAUTH_AUTOREDIRECT: pocketid
       TINYAUTH_OAUTH_WHITELIST: ${EMAIL:?}
+    # Login checks from slat's Traefik come straight here over the tailnet:
+    # going through this box's Traefik would strip the X-Forwarded-* headers
+    # Tinyauth needs. Tailnet only, never public.
+    ports:
+      - "${TAILSCALE_IP:-100.94.215.29}:3000:3000"
     networks: [proxy]
     labels:
       - traefik.enable=true
