@@ -8,6 +8,6 @@ http:
 
   routers:
     home-public:
-      rule: Host(`files.{{ env "DOMAIN" }}`) || Host(`brain.{{ env "DOMAIN" }}`)
+      rule: Host(`files.{{ env "DOMAIN" }}`) || Host(`brain.{{ env "DOMAIN" }}`) || Host(`bacchat.{{ env "DOMAIN" }}`)
       entryPoints: [websecure]
       service: home

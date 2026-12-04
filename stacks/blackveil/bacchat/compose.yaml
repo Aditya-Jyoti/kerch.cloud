@@ -1,0 +1,43 @@
+# Bacchat on blackveil: Bacchat Cloud (the app's end-to-end encrypted backup)
+# and a read-only MCP server that lets Claude query the notebook.
+# Both images build from the public repo github.com/Aditya-Jyoti/bacchat (main).
+#
+# cloud: stores only ciphertext. Tailnet only: the phone (on Tailscale) syncs
+#   to https://bacchat.p.<DOMAIN> through slat's private Traefik entrypoint.
+#   MAX_ACCOUNTS=1 closes sign-up once the phone has registered; more devices
+#   still join with a pairing code from the phone.
+# mcp: pairs as a device, decrypts the backup in memory with the passphrase,
+#   answers read-only tools. Public at https://bacchat.<DOMAIN>/mcp only with the
+#   BACCHAT_MCP_TOKEN header (slat's Traefik), like brain.
+#
+# Before the first deploy, on blackveil: install -d -o 1000 -g 1000 /data/kerch/bacchat
+# Arcane: project "bacchat". Variables (never in git):
+#   BACCHAT_MCP_TOKEN     openssl rand -hex 32 (same value on slat's traefik project)
+#   BACCHAT_DEVICE_TOKEN  from: docker exec bacchat-mcp node dist/pair.js <pairing code>
+#   BACCHAT_PASSPHRASE    the sync passphrase set on the phone
+# Until the last two are set the MCP runs and its tools say what is missing.
+services:
+  cloud:
+    container_name: bacchat-cloud
+    build: https://github.com/Aditya-Jyoti/bacchat.git#main:backend
+    image: kerch/bacchat-cloud:local
+    restart: unless-stopped
+    environment:
+      MAX_ACCOUNTS: ${MAX_ACCOUNTS:-1}
+      TRUST_PROXY: "true"
+    volumes: ["${DATA_PATH:-/data/kerch}/bacchat:/data"]
+    ports: ["${TAILSCALE_IP:-100.69.97.92}:8780:8080"]     # tailnet only
+    user: "1000:1000"
+  mcp:
+    container_name: bacchat-mcp
+    build: https://github.com/Aditya-Jyoti/bacchat.git#main:mcp
+    image: kerch/bacchat-mcp:local
+    restart: unless-stopped
+    depends_on: [cloud]
+    environment:
+      BACCHAT_SYNC_URL: http://cloud:8080
+      MCP_TOKEN: ${BACCHAT_MCP_TOKEN:?}
+      BACCHAT_DEVICE_TOKEN: ${BACCHAT_DEVICE_TOKEN:-}
+      BACCHAT_PASSPHRASE: ${BACCHAT_PASSPHRASE:-}
+    ports: ["${TAILSCALE_IP:-100.69.97.92}:8766:8766"]     # tailnet only; public only via slat Traefik + token
+    user: "1000:1000"
