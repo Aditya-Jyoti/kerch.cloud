@@ -1,0 +1,23 @@
+# Health MCP on blackveil: read-only Claude tools over the Huawei band
+# (Gadgetbridge's auto-export, synced into SyncthingMain/Gadgetbridge) and Open
+# Gym (workouts, bodyweight, routines, from the export feed on slat :8790).
+# Reached on the tailnet at blackveil:8767/mcp (no auth), and publicly at
+# https://health.<DOMAIN>/mcp only with the header
+#   Authorization: Bearer <HEALTH_TOKEN>   (slat's Traefik checks it).
+# In claude.ai: Sign-in method "API key", Send as "Authorization: Bearer".
+# Before the first deploy, on blackveil: install -d -o 1000 -g 1000 /data/kerch/health
+# Arcane: project "health"; HEALTH_TOKEN goes on slat's traefik project only.
+services:
+  mcp:
+    container_name: health-mcp
+    build: .
+    image: kerch/health:local
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Kolkata
+      GYM_URL: http://slat.tail44f27b.ts.net:8790
+    volumes:
+      - "${GADGETBRIDGE_DIR:-/data/kerch/syncthing/data/folders/SyncthingMain/Gadgetbridge}:/gadgetbridge:ro"
+      - "${DATA_PATH:-/data/kerch}/health:/data"     # last copy of the Open Gym feed, for when slat is down
+    ports: ["${TAILSCALE_IP:-100.69.97.92}:8767:8767"]  # tailnet only; public only via slat Traefik + token
+    user: "1000:1000"

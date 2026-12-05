@@ -50,6 +50,16 @@ http:
       service: bacchat-mcp
 {{ end }}
 
+{{ if env "HEALTH_TOKEN" }}
+    # Health MCP (band + gym), same pattern as brain: only requests with the
+    # header  Authorization: Bearer <HEALTH_TOKEN>  match; while HEALTH_TOKEN is
+    # unset on slat's traefik project this router doesn't exist.
+    health-public:
+      rule: Host(`health.{{ env "DOMAIN" }}`) && Header(`Authorization`, `Bearer {{ env "HEALTH_TOKEN" }}`)
+      entryPoints: [public]
+      service: health
+{{ end }}
+
 {{ if env "BRAIN_TOKEN" }}
     # Brain MCP server for Claude (claude.ai web/phone connect from Anthropic's
     # cloud, so this is public via crowclub). Only requests carrying the token
@@ -80,3 +90,7 @@ http:
       loadBalancer:
         servers:
           - url: http://blackveil.tail44f27b.ts.net:8765
+    health:
+      loadBalancer:
+        servers:
+          - url: http://blackveil.tail44f27b.ts.net:8767

@@ -2,6 +2,9 @@
 #   data        users, passkeys, per-user state, session secret (back this up)
 #   uploads     photos and videos of custom exercises
 #   coach-auth  coach credentials
+# export: read-only feed of your workouts + exercise names for the health MCP on
+#   blackveil, on slat's Tailscale IP :8790 (see export/export.py). Arcane: sync
+#   with "Sync Files" on, so ./export is copied next to this file.
 services:
   api:
     image: ghcr.io/duartesantos8/opengym-api:latest
@@ -39,6 +42,17 @@ services:
       - traefik.http.routers.open-gym.rule=Host(`gym.p.${DOMAIN:-kerch.cloud}`)
       - traefik.http.routers.open-gym.entrypoints=private
       - traefik.http.services.open-gym.loadbalancer.server.port=80
+
+  export:
+    build: ./export
+    image: kerch/open-gym-export:local
+    container_name: open-gym-export
+    restart: unless-stopped
+    depends_on: [api, web]
+    volumes:
+      - ${DATA_PATH:-/data/kerch}/open-gym/data:/data:ro
+    ports:
+      - "${TAILSCALE_IP:-100.74.243.115}:8790:8790"   # tailnet only; blackveil's health MCP reads it
 
 networks:
   proxy:
