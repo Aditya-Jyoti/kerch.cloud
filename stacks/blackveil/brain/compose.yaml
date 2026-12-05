@@ -5,7 +5,8 @@
 # https://brain.<DOMAIN>/mcp only with the BRAIN_TOKEN header (slat's Traefik).
 # Before the first deploy, on blackveil: install -d -o 1000 -g 1000 /data/kerch/brain
 # Arcane: project "brain"; VAULT_PATH = the synced notes folder.
-# Notes are picked up once unchanged for SETTLE seconds (default 600).
+# A changed note is indexed once quiet for SETTLE seconds (default 600), or at
+# most SETTLE after its first unindexed change while you keep editing it.
 services:
   worker:
     container_name: brain-worker

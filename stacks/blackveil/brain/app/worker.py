@@ -24,15 +24,20 @@ def forget(con, rel):
     con.execute("DELETE FROM chunks WHERE path=?", (rel,))
 
 
-SETTLE = int(os.environ.get("SETTLE", "600"))  # only touch a note once it has been quiet this long
+# A changed note is indexed once it has been quiet for SETTLE seconds, or once its changes have
+# waited SETTLE seconds (so a note edited for an hour is re-indexed about every SETTLE, not only at the end).
+SETTLE = int(os.environ.get("SETTLE", "600"))
+pending = {}  # rel -> when we first saw changes not yet indexed
 
 
 def process(con, path):
-    if time.time() - path.stat().st_mtime < SETTLE: return  # still being written; next pass
     rel = str(path.relative_to(VAULT)); text = path.read_text(errors="ignore")
     h = hashlib.sha256(text.encode()).hexdigest()
     row = con.execute("SELECT hash FROM notes WHERE path=?", (rel,)).fetchone()
-    if row and row[0] == h: return
+    if row and row[0] == h: pending.pop(rel, None); return
+    now = time.time(); waiting = now - pending.setdefault(rel, now)
+    if now - path.stat().st_mtime < SETTLE and waiting < SETTLE: return  # still being written; next pass
+    pending.pop(rel, None)
     daily = path.parent == daily_cfg()[0]  # daily notes: searchable, but no summary
     meta = {} if daily else chat_json(PROMPT.format(title=path.stem, body=text[:24000]))
     forget(con, rel)
