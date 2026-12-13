@@ -2,7 +2,7 @@
 # Stateful: <DATA_PATH>/pocket-id/data holds the user DB + token signing keys → back up nightly.
 services:
   pocket-id:
-    image: ghcr.io/pocket-id/pocket-id:latest
+    image: ghcr.io/pocket-id/pocket-id:v2.19.3
     container_name: pocket-id
     restart: unless-stopped
     environment:
