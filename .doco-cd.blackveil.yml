@@ -2,3 +2,4 @@ working_dir: nodes/blackveil
 auto_discovery:
   enabled: true
   depth: 1
+  delete: true

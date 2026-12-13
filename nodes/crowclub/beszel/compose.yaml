@@ -10,6 +10,7 @@ services:
       TZ: Asia/Kolkata
       APP_URL: https://monitor.${DOMAIN:-kerch.cloud}
       USER_CREATION: "true"
+      DISABLE_PASSWORD_AUTH: "true"
     volumes:
       - ${DATA_PATH:-/data/kerch}/beszel:/beszel_data
     ports:

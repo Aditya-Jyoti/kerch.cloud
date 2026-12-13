@@ -331,8 +331,7 @@ def strip_prefix(name, prefixes):
 
 
 def project_label(project, node):
-    """Display name of a compose project: Arcane names them <node>-<stack>, show just <stack>."""
-    return strip_prefix(project, [node.name]) if project else project
+    return project
 
 
 def entries(state, only=None):
