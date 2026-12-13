@@ -1,6 +1,6 @@
-# Login with Pocket ID (OIDC, set up in /_/). Agents connect in on the tailnet port.
+# Hub (login with Pocket ID, OIDC set up in /_/) and this node's agent. Other nodes' agents connect on the tailnet port.
 services:
-  beszel:
+  hub:
     image: henrygd/beszel:0.21.2
     container_name: beszel
     restart: unless-stopped
@@ -18,6 +18,23 @@ services:
       - traefik.http.routers.beszel.rule=Host(`monitor.${DOMAIN:-kerch.cloud}`)
       - traefik.http.routers.beszel.entrypoints=websecure
       - traefik.http.services.beszel.loadbalancer.server.port=8090
+
+  agent:
+    image: henrygd/beszel-agent:0.21.2
+    container_name: beszel-agent
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      LISTEN: ${TAILSCALE_IP:-100.94.215.29}:45876
+      HUB_URL: http://100.94.215.29:8090
+      KEY: ${BESZEL_KEY:?}
+      TOKEN: ${BESZEL_TOKEN:?}
+    volumes:
+      - ${DATA_PATH:-/data/kerch}/beszel-agent:/var/lib/beszel-agent
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
+    security_opt:
+      - apparmor:unconfined
 
 networks:
   proxy:
