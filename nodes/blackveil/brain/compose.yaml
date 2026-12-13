@@ -14,6 +14,9 @@ services:
     image: kerch/brain:local
     command: python worker.py
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/alive') > 900)"]
+      start_period: 15m
     environment: &env
       OLLAMA_URL: http://slat.tail44f27b.ts.net:11434
       DAILY_DIR: ${DAILY_DIR:-Brain Dump/Daily}     # daily notes folder, inside VAULT_PATH
@@ -26,6 +29,8 @@ services:
     image: kerch/brain:local
     command: python mcp_server.py
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u\ntry: u.urlopen('http://localhost:8765/mcp', timeout=3)\nexcept u.HTTPError: pass"]
     environment: *env
     volumes: ["${VAULT_PATH:?}:/vault", "${DATA_PATH:-/data/kerch}/brain:/data"]
     ports: ["${TAILSCALE_IP:-100.69.97.92}:8765:8765"]     # tailnet only; public only via slat Traefik + token

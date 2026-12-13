@@ -4,6 +4,8 @@ services:
     image: binwiederhier/ntfy:v2.38.4
     container_name: ntfy
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost/v1/health | grep -q '\"healthy\":true'"]
     command: serve
     environment:
       TZ: Asia/Kolkata

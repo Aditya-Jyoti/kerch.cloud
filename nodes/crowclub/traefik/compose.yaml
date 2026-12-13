@@ -9,8 +9,13 @@ services:
     image: traefik:v3.7
     container_name: traefik
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping", "--ping.entryPoint=ping", "--entryPoints.ping.address=:8082"]
 
     command:
+      - "--ping=true"
+      - "--ping.entryPoint=ping"
+      - "--entryPoints.ping.address=:8082"
       # Dashboard on Traefik's internal :8080, published on the Tailscale IP
       # only (http://crowclub:8081). No router, hostname or certificate.
       - "--api.dashboard=true"

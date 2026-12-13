@@ -4,6 +4,8 @@ services:
     image: henrygd/beszel:0.21.2
     container_name: beszel
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/beszel", "health", "--url", "http://localhost:8090"]
     environment:
       TZ: Asia/Kolkata
       APP_URL: https://monitor.${DOMAIN:-kerch.cloud}
@@ -23,6 +25,8 @@ services:
     image: henrygd/beszel-agent:0.21.2
     container_name: beszel-agent
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/agent", "health"]
     network_mode: host
     environment:
       LISTEN: ${TAILSCALE_IP:-100.94.215.29}:45876

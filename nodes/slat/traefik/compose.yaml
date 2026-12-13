@@ -17,8 +17,13 @@ services:
     image: traefik:v3.7
     container_name: traefik
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping", "--ping.entryPoint=ping", "--entryPoints.ping.address=:8082"]
 
     command:
+      - "--ping=true"
+      - "--ping.entryPoint=ping"
+      - "--entryPoints.ping.address=:8082"
       - "--api.dashboard=true"
 
       - "--providers.docker=true"

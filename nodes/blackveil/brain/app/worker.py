@@ -52,11 +52,14 @@ def process(con, path):
     print("indexed", rel, flush=True)
 
 
+ALIVE = Path("/tmp/alive")  # healthcheck: touched every loop and note
+
 if __name__ == "__main__":
     con = db()
     while True:
         seen = set()
         for p in vault_notes():
+            ALIVE.touch()
             seen.add(str(p.relative_to(VAULT)))
             try: process(con, p)
             except Exception as e: print("failed", p, e, flush=True)
@@ -64,4 +67,5 @@ if __name__ == "__main__":
             if rel not in seen:
                 forget(con, rel); con.execute("DELETE FROM notes WHERE path=?", (rel,)); con.commit()
                 print("deleted", rel, flush=True)
+        ALIVE.touch()
         time.sleep(int(os.environ.get("INTERVAL", "120")))

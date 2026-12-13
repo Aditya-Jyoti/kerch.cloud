@@ -7,6 +7,8 @@ services:
     image: crowdsecurity/crowdsec:v1.8.2
     container_name: crowdsec
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "cscli", "lapi", "status"]
     environment:
       COLLECTIONS: crowdsecurity/traefik
       # Registers Traefik's bouncer with this key on start. Same value as on

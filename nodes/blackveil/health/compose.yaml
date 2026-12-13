@@ -13,6 +13,8 @@ services:
     build: .
     image: kerch/health:local
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u\ntry: u.urlopen('http://localhost:8767/mcp', timeout=3)\nexcept u.HTTPError: pass"]
     environment:
       TZ: Asia/Kolkata
       GYM_URL: http://slat.tail44f27b.ts.net:8790

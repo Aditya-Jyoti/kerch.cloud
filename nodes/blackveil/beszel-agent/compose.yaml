@@ -3,6 +3,8 @@ services:
     image: henrygd/beszel-agent:0.21.2
     container_name: beszel-agent
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/agent", "health"]
     network_mode: host
     environment:
       LISTEN: ${TAILSCALE_IP:-100.69.97.92}:45876

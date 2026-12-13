@@ -47,6 +47,8 @@ services:
     image: kerch/open-gym-export:local
     container_name: open-gym-export
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u\ntry: u.urlopen('http://localhost:8790/state', timeout=3)\nexcept u.HTTPError: pass"]
     depends_on: [api, web]
     volumes:
       - ${DATA_PATH:-/data/kerch}/open-gym/data:/data:ro

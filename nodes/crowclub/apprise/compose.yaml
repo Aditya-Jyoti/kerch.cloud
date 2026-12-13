@@ -4,6 +4,8 @@ services:
     image: caronc/apprise:2.4.0
     container_name: apprise
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8000/status"]
     environment:
       TZ: Asia/Kolkata
     volumes:

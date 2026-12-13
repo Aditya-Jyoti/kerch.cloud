@@ -20,12 +20,16 @@ services:
     image: redis:8-alpine
     container_name: seafile-redis
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qE 'PONG|NOAUTH'"]
     command: ["redis-server", "--requirepass", "${SEAFILE_REDIS_PASSWORD:?}", "--save", "", "--appendonly", "no"]
 
   seafile:
     image: seafileltd/seafile-mc:13.0-latest
     container_name: seafile
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost/api2/ping/"]
     depends_on:
       db:
         condition: service_healthy
