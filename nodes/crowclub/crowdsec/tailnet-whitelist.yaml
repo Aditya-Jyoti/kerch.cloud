@@ -1,0 +1,6 @@
+name: kerch/tailnet-whitelist
+description: Never ban clients coming over the tailnet
+whitelist:
+  reason: tailnet
+  cidr:
+    - 100.64.0.0/10

@@ -17,6 +17,7 @@ services:
       TZ: Asia/Kolkata
     volumes:
       - ./acquis.yaml:/etc/crowdsec/acquis.d/traefik.yaml:ro
+      - ./tailnet-whitelist.yaml:/etc/crowdsec/parsers/s02-enrich/tailnet-whitelist.yaml:ro
       - crowdsec_config:/etc/crowdsec
       - crowdsec_data:/var/lib/crowdsec/data
       - /var/run/docker.sock:/var/run/docker.sock:ro
