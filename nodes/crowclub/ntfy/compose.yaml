@@ -1,4 +1,4 @@
-# No OIDC in ntfy: own login (deny-all), so the phone app and Apprise can use tokens.
+# No OIDC in ntfy: own login (deny-all), so the phone app and the relay can use tokens.
 services:
   ntfy:
     image: binwiederhier/ntfy:v2.38.4

@@ -18,7 +18,7 @@
 #   --ts-tags TAGS         Tailscale tags to advertise (default: tag:edge for edge)
 #   --dashboard            stateless only: kiosk TUI dashboard on the local monitor
 #   --gpu                  primary only: NVIDIA driver + Container Toolkit (reboot after)
-#   --ntfy-url URL         Apprise ntfy URL for doco-cd notifications (ntfys://tk_...@ntfy.kerch.cloud/doco)
+#   --ntfy-url URL         ntfy URL for doco-cd notifications (ntfys://tk_...@ntfy.kerch.cloud/doco)
 #   --only STEPS           run only these comma-separated steps
 #   --skip STEPS           skip these comma-separated steps
 #   --yes                  don't ask before closing public SSH
