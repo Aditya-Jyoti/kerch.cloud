@@ -1,0 +1,29 @@
+# No OIDC in ntfy: own login (deny-all), so the phone app and Apprise can use tokens.
+services:
+  ntfy:
+    image: binwiederhier/ntfy:v2.38.4
+    container_name: ntfy
+    restart: unless-stopped
+    command: serve
+    environment:
+      TZ: Asia/Kolkata
+      NTFY_BASE_URL: https://ntfy.${DOMAIN:-kerch.cloud}
+      NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
+      NTFY_AUTH_FILE: /var/lib/ntfy/auth.db
+      NTFY_AUTH_DEFAULT_ACCESS: deny-all
+      NTFY_AUTH_USERS: ${NTFY_AUTH_USERS:?}
+      NTFY_AUTH_TOKENS: ${NTFY_AUTH_TOKENS:?}
+      NTFY_ENABLE_LOGIN: "true"
+      NTFY_BEHIND_PROXY: "true"
+    volumes:
+      - ${DATA_PATH:-/data/kerch}/ntfy:/var/lib/ntfy
+    networks: [proxy]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.ntfy.rule=Host(`ntfy.${DOMAIN:-kerch.cloud}`)
+      - traefik.http.routers.ntfy.entrypoints=websecure
+      - traefik.http.services.ntfy.loadbalancer.server.port=80
+
+networks:
+  proxy:
+    external: true

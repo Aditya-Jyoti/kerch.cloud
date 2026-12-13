@@ -1,0 +1,24 @@
+# Login with Pocket ID (OIDC, set up in /_/). Agents connect in on the tailnet port.
+services:
+  beszel:
+    image: henrygd/beszel:0.21.2
+    container_name: beszel
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Kolkata
+      APP_URL: https://beszel.${DOMAIN:-kerch.cloud}
+      USER_CREATION: "true"
+    volumes:
+      - ${DATA_PATH:-/data/kerch}/beszel:/beszel_data
+    ports:
+      - ${TAILSCALE_IP:-100.94.215.29}:8090:8090
+    networks: [proxy]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.beszel.rule=Host(`beszel.${DOMAIN:-kerch.cloud}`)
+      - traefik.http.routers.beszel.entrypoints=websecure
+      - traefik.http.services.beszel.loadbalancer.server.port=8090
+
+networks:
+  proxy:
+    external: true

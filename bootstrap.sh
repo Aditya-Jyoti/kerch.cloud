@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # kerch.cloud node bootstrap: takes a fresh Debian 13 box to a hardened Docker host
-# on the tailnet, managed by Arcane. Safe to re-run; every step is idempotent.
+# on the tailnet, deployed by doco-cd. Safe to re-run; every step is idempotent.
 #
 # Run as root from a checkout of this repo on the node:
 #   sudo ./bootstrap.sh --role <edge|primary|stateless> --hostname <name> [options]
 #
 # Roles (see README "Nodes"):
-#   edge       public VPS (crowclub). Public 80/443, Arcane agent.
-#   primary    home node with all stateful data (slat). Arcane manager, backups.
-#   stateless  rebuildable home node (blackveil). Arcane agent, optional kiosk dashboard.
+#   edge       public VPS (crowclub). Public 80/443.
+#   primary    home node with all stateful data (slat). Backups.
+#   stateless  rebuildable home node (blackveil). Optional kiosk dashboard.
 #
 # Options:
 #   --user NAME            admin user to create (default: aditya)
@@ -16,17 +16,15 @@
 #   --ssh-key-file PATH      authorized_keys, or keep the user's existing ones)
 #   --ts-authkey KEY       Tailscale auth key (default: print a login URL and wait)
 #   --ts-tags TAGS         Tailscale tags to advertise (default: tag:edge for edge)
-#   --manager-url URL      Arcane manager URL for agents (e.g. https://docker.p.kerch.cloud)
-#   --agent-token TOKEN    Arcane enrollment token for agents
 #   --dashboard            stateless only: kiosk TUI dashboard on the local monitor
 #   --gpu                  primary only: NVIDIA driver + Container Toolkit (reboot after)
-#   --ntfy-topic TOPIC     ntfy.sh topic for doco-cd deploy notifications
+#   --ntfy-url URL         Apprise ntfy URL for doco-cd notifications (ntfys://tk_...@ntfy.kerch.cloud/doco)
 #   --only STEPS           run only these comma-separated steps
 #   --skip STEPS           skip these comma-separated steps
 #   --yes                  don't ask before closing public SSH
 #
 # Steps, in order:
-#   base user system tailscale ssh firewall updates docker gpu arcane doco
+#   base user system tailscale ssh firewall updates docker gpu doco
 #   nodestat backup dashboard check
 set -euo pipefail
 
@@ -34,7 +32,7 @@ REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ASSETS="$REPO_DIR/bootstrap"
 
 ROLE="" HOSTNAME_NEW="" ADMIN=aditya SSH_KEY="" TS_AUTHKEY="" TS_TAGS=""
-MANAGER_URL="" AGENT_TOKEN="" NTFY_TOPIC="" DASHBOARD=0 GPU=0 ONLY="" SKIP="" YES=0
+NTFY_URL="" DASHBOARD=0 GPU=0 ONLY="" SKIP="" YES=0
 TIMEZONE=Asia/Kolkata
 DATA_PATH=/data/kerch
 NODESTAT_PORT=9123
@@ -85,11 +83,9 @@ while [ $# -gt 0 ]; do
     --ssh-key-file) SSH_KEY=$(cat "$2"); shift 2 ;;
     --ts-authkey) TS_AUTHKEY=$2; shift 2 ;;
     --ts-tags) TS_TAGS=$2; shift 2 ;;
-    --manager-url) MANAGER_URL=$2; shift 2 ;;
-    --agent-token) AGENT_TOKEN=$2; shift 2 ;;
     --dashboard) DASHBOARD=1; shift ;;
     --gpu) GPU=1; shift ;;
-    --ntfy-topic) NTFY_TOPIC=$2; shift 2 ;;
+    --ntfy-url) NTFY_URL=$2; shift 2 ;;
     --only) ONLY=$2; shift 2 ;;
     --skip) SKIP=$2; shift 2 ;;
     --yes|-y) YES=1; shift ;;
@@ -312,9 +308,6 @@ step_docker() {
   if id nodestat >/dev/null 2>&1; then usermod -aG docker nodestat; fi
   docker network inspect proxy >/dev/null 2>&1 || docker network create proxy >/dev/null
   install -d -m 755 -o "$ADMIN" -g "$ADMIN" "$DATA_PATH"
-  # Arcane (manager and agent) runs as 1000:1000 and stages Git syncs here.
-  install -d -m 755 /opt/arcane/projects
-  chown -R 1000:1000 /opt/arcane/projects
   info "docker $(docker version -f '{{.Server.Version}}'), network 'proxy', data at $DATA_PATH"
 }
 
@@ -347,46 +340,6 @@ EOF
   if nvidia-smi >/dev/null 2>&1; then info "driver loaded"; else warn "reboot $HOSTNAME_NEW to load the driver, then run nvidia-smi"; fi
 }
 
-step_arcane() {
-  local ip; ip=$(ts_ip)
-  [ -n "$ip" ] || die "no Tailscale IP; run the tailscale step first"
-  install -d -m 755 /opt/arcane
-  if [ "$ROLE" = primary ]; then
-    log "arcane manager"
-    install -m 644 "$ASSETS/arcane-manager.compose.yaml" /opt/arcane/compose.yaml
-    local key domain
-    key=$(sed -n 's/^ARCANE_ENCRYPTION_KEY=//p' /opt/arcane/.env 2>/dev/null || true)
-    [ -n "$key" ] || key=$(openssl rand -hex 32)
-    domain=$(sed -n 's/^DOMAIN=//p' /opt/arcane/.env 2>/dev/null || true)
-    printf 'TAILSCALE_IP=%s\nDOMAIN=%s\nARCANE_ENCRYPTION_KEY=%s\n' "$ip" "${domain:-kerch.cloud}" "$key" \
-      | write_if_changed /opt/arcane/.env 0600 || true
-    docker compose -f /opt/arcane/compose.yaml --project-directory /opt/arcane up -d --pull always
-    info "Arcane: http://$ip:3552 (later https://docker.p.${domain:-kerch.cloud})"
-    # The image is distroless (no shell for docker exec), so read the volume.
-    local pw=/var/lib/docker/volumes/arcane_arcane-data/_data/initial-admin-password
-    timeout 30 sh -c "until [ -f $pw ]; do sleep 1; done" || true
-    if [ -f "$pw" ]; then
-      info "first login: user 'arcane', password: $(cat "$pw")"
-    fi
-    info "keep /opt/arcane/.env safe: its encryption key protects Arcane's stored secrets"
-  else
-    log "arcane agent"
-    if [ -f /opt/arcane/.env ] && [ -z "$MANAGER_URL$AGENT_TOKEN" ]; then
-      info "already configured, keeping /opt/arcane/.env"
-    else
-      [ -n "$MANAGER_URL" ] && [ -n "$AGENT_TOKEN" ] || {
-        warn "skipping: pass --manager-url and --agent-token (Arcane: Agents -> Add Agent), then re-run with --only arcane"
-        return
-      }
-      printf 'ARCANE_MANAGER_API_URL=%s\nARCANE_AGENT_TOKEN=%s\n' "$MANAGER_URL" "$AGENT_TOKEN" \
-        | write_if_changed /opt/arcane/.env 0600 || true
-    fi
-    install -m 644 "$ASSETS/arcane-agent.compose.yaml" /opt/arcane/compose.yaml
-    docker compose -f /opt/arcane/compose.yaml --project-directory /opt/arcane up -d --pull always
-    info "agent started; it should show up as online under Agents in Arcane"
-  fi
-}
-
 step_doco() {
   log "doco-cd agent (deploys nodes/$HOSTNAME_NEW/ from git)"
   local ip; ip=$(ts_ip)
@@ -398,12 +351,12 @@ step_doco() {
     (umask 077; age-keygen -o /opt/doco-cd/age.key 2>/dev/null)
     warn "new age key; add it to .sops.yaml for nodes/$HOSTNAME_NEW: $(age-keygen -y /opt/doco-cd/age.key)"
   fi
-  local apikey topic
+  local apikey ntfy
   apikey=$(sed -n 's/^DOCO_API_KEY=//p' /opt/doco-cd/.env 2>/dev/null || true)
   [ -n "$apikey" ] || apikey=$(openssl rand -hex 24)
-  topic=${NTFY_TOPIC:-$(sed -n 's/^NTFY_TOPIC=//p' /opt/doco-cd/.env 2>/dev/null || true)}
-  [ -n "$topic" ] || { warn "skipping: pass --ntfy-topic, then re-run with --only doco"; return; }
-  printf 'NODE=%s\nTAILSCALE_IP=%s\nDOCO_API_KEY=%s\nNTFY_TOPIC=%s\n' "$HOSTNAME_NEW" "$ip" "$apikey" "$topic" \
+  ntfy=${NTFY_URL:-$(sed -n 's/^NTFY_URL=//p' /opt/doco-cd/.env 2>/dev/null || true)}
+  [ -n "$ntfy" ] || { warn "skipping: pass --ntfy-url, then re-run with --only doco"; return; }
+  printf 'NODE=%s\nTAILSCALE_IP=%s\nDOCO_API_KEY=%s\nNTFY_URL=%s\n' "$HOSTNAME_NEW" "$ip" "$apikey" "$ntfy" \
     | write_if_changed /opt/doco-cd/.env 0600 || true
   install -m 644 "$ASSETS/doco-cd/compose.yaml" /opt/doco-cd/compose.yaml
   docker compose -f /opt/doco-cd/compose.yaml --project-directory /opt/doco-cd up -d --pull always
@@ -469,7 +422,7 @@ RESTIC_REPOSITORY=rclone:onedrive:kerch-backups/restic-$HOSTNAME_NEW
 RESTIC_PASSWORD_FILE=/etc/kerch/restic-password
 RCLONE_CONFIG=/etc/kerch/rclone.conf
 # Space-separated. Compose stacks are in git; this is the data they create.
-BACKUP_PATHS="$DATA_PATH /opt/arcane /var/lib/docker/volumes"
+BACKUP_PATHS="$DATA_PATH /opt/doco-cd /var/lib/docker/volumes"
 BACKUP_EXCLUDES="*.tmp */cache/* */pgdata/*"
 KEEP_DAILY=7
 KEEP_WEEKLY=4
@@ -562,8 +515,6 @@ step_check() {
   chk "docker running"                   "docker info"
   chk "doco-cd running"                  "docker ps --format '{{.Names}}' | grep -x doco-cd"
   chk "nodestat agent active"            "systemctl is-active nodestat-agent"
-  if [ "$ROLE" = primary ]; then chk "arcane manager running" "docker ps --format '{{.Names}}' | grep -x arcane"; fi
-  if [ "$ROLE" != primary ] && [ -f /opt/arcane/.env ]; then chk "arcane agent running" "docker ps --format '{{.Names}}' | grep -x arcane-agent"; fi
   if [ "$GPU" -eq 1 ]; then chk "nvidia-smi works" "nvidia-smi"; fi
   info "listening on non-loopback addresses:"
   ss -tulpnH | awk '$5 !~ /^(127\.|\[::1\])/ {print "      " $1, $5, $7}' | sed 's/users:((//; s/,pid=[0-9]*,fd=[0-9]*//g; s/))//'
@@ -573,6 +524,6 @@ step_check() {
 # ------------------------------------------------------------------ main
 
 log "bootstrapping $HOSTNAME_NEW as $ROLE"
-for step in base user system tailscale ssh firewall updates docker gpu arcane doco nodestat backup dashboard check; do
+for step in base user system tailscale ssh firewall updates docker gpu doco nodestat backup dashboard check; do
   if want "$step"; then "step_$step"; fi
 done

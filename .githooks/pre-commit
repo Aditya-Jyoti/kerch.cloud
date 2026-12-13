@@ -1,10 +1,8 @@
 #!/bin/sh
-# Refuse unencrypted stack .env files. Enable: git config core.hooksPath .githooks
-bad=0
+# Encrypts any staged plain stack .env with sops. Enable: git config core.hooksPath .githooks
 for f in $(git diff --cached --name-only --diff-filter=ACM -- 'nodes/*/*/.env'); do
-  if ! git show ":$f" | grep -q '^sops_mac=ENC\['; then
-    echo "pre-commit: $f is not SOPS-encrypted (sops encrypt -i $f)" >&2
-    bad=1
-  fi
+  git show ":$f" | grep -q '^sops_mac=ENC\[' && continue
+  command -v sops >/dev/null || { echo "pre-commit: install sops to encrypt $f" >&2; exit 1; }
+  sops encrypt -i --input-type dotenv --output-type dotenv "$f" && git add "$f" || exit 1
+  echo "pre-commit: encrypted $f"
 done
-exit $bad

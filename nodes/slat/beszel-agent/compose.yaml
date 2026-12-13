@@ -1,0 +1,21 @@
+services:
+  beszel-agent:
+    image: henrygd/beszel-agent-nvidia:0.21.2
+    container_name: beszel-agent
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      LISTEN: ${TAILSCALE_IP:-100.74.243.115}:45876
+      HUB_URL: http://100.94.215.29:8090
+      KEY: ${BESZEL_KEY:?}
+      TOKEN: ${BESZEL_TOKEN:?}
+    volumes:
+      - ${DATA_PATH:-/data/kerch}/beszel-agent:/var/lib/beszel-agent
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, utility]

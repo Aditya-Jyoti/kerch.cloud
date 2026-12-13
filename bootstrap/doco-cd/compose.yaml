@@ -16,8 +16,8 @@ services:
       API_KEYS: |
         - key: ${DOCO_API_KEY:?}
           role: read
-      APPRISE_API_URL: http://apprise:8000/notify
-      APPRISE_NOTIFY_URLS: ntfys://ntfy.sh/${NTFY_TOPIC:?}
+      APPRISE_API_URL: http://100.94.215.29:8000/notify
+      APPRISE_NOTIFY_URLS: ${NTFY_URL:?}
       APPRISE_NOTIFY_LEVEL: success
       APPRISE_NOTIFY_TITLE_TEMPLATE: "${NODE}: {{ .DefaultTitle }}"
     volumes:
@@ -27,11 +27,4 @@ services:
     ports:
       - ${TAILSCALE_IP:?}:8770:80
     cap_drop: [ALL]
-    depends_on: [apprise]
 
-  apprise:
-    image: caronc/apprise:2.4.0
-    container_name: doco-cd-apprise
-    restart: unless-stopped
-    environment:
-      TZ: Asia/Kolkata
