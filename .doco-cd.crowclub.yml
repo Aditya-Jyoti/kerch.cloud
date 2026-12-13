@@ -1,6 +1,3 @@
-# Deploy config for crowclub (its doco-cd polls with target: crowclub).
-# Every folder in nodes/crowclub/ with a compose.yaml is one stack, named after the
-# folder. A new stack is just a new folder.
 working_dir: nodes/crowclub
 auto_discovery:
   enabled: true

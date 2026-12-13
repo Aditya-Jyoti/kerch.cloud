@@ -23,7 +23,7 @@ services:
 
 volumes:
   crowdsec_config:
-    name: crowclub-crowdsec_crowdsec_config  # pinned: the volume predates doco-cd (old project name)
+    name: crowclub-crowdsec_crowdsec_config
   crowdsec_data:
     name: crowclub-crowdsec_crowdsec_data
 

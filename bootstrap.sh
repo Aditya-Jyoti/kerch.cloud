@@ -394,8 +394,6 @@ step_doco() {
   apt_install age
   install -d -m 700 /opt/doco-cd
   install -d -m 755 /opt/doco-cd/data
-  # The node's own age key decrypts its stacks' .env files. It never leaves
-  # the node: add the public key to .sops.yaml and re-encrypt (sops updatekeys).
   if [ ! -f /opt/doco-cd/age.key ]; then
     (umask 077; age-keygen -o /opt/doco-cd/age.key 2>/dev/null)
     warn "new age key; add it to .sops.yaml for nodes/$HOSTNAME_NEW: $(age-keygen -y /opt/doco-cd/age.key)"

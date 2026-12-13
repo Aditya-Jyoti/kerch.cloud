@@ -70,7 +70,7 @@ services:
 
 volumes:
   redisdata:
-    name: slat-paperless-ngx_redisdata  # pinned: the volume predates doco-cd (old project name)
+    name: slat-paperless-ngx_redisdata
 
 networks:
   proxy:

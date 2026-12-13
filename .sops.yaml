@@ -1,8 +1,4 @@
-# Stack secrets: nodes/<node>/<stack>/.env, encrypted to that node's key
-# (/opt/doco-cd/age.key on the node, never leaves it) and the admin key
-# (~/.config/sops/age/keys.txt on the laptop; back it up, it opens everything).
-#   edit:        sops nodes/slat/seafile/.env
-#   new node key: add it below, then  sops updatekeys nodes/<node>/*/.env
+# edit: sops nodes/<node>/<stack>/.env
 keys:
   - &admin     age1r5gt0yuphy9n8ydexqqf0uaca63kfg6l09h2pgpz0nwg4a537cpq3z4ec4
   - &blackveil age1ggllljl7vtwau5h2es7l8hw08hxytfkdq3kaj2cywm5rwfnsas4s5nelmv

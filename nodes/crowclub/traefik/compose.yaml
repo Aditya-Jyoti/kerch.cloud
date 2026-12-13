@@ -71,7 +71,7 @@ services:
 
 volumes:
   traefik_letsencrypt:
-    name: crowclub-traefik_traefik_letsencrypt  # pinned: the volume predates doco-cd (old project name)
+    name: crowclub-traefik_traefik_letsencrypt
 
 networks:
   proxy:

@@ -91,7 +91,7 @@ services:
 
 volumes:
   traefik_letsencrypt:
-    name: slat-traefik_traefik_letsencrypt  # pinned: the volume predates doco-cd (old project name)
+    name: slat-traefik_traefik_letsencrypt
 
 networks:
   proxy:

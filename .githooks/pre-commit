@@ -1,6 +1,5 @@
 #!/bin/sh
-# Refuse to commit a stack .env that isn't SOPS-encrypted.
-# Enable once per clone: git config core.hooksPath .githooks
+# Refuse unencrypted stack .env files. Enable: git config core.hooksPath .githooks
 bad=0
 for f in $(git diff --cached --name-only --diff-filter=ACM -- 'nodes/*/*/.env'); do
   if ! git show ":$f" | grep -q '^sops_mac=ENC\['; then
