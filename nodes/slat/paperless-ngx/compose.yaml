@@ -17,7 +17,7 @@ services:
       - redisdata:/data
 
   webserver:
-    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.5.1
     container_name: paperless-ngx
     restart: unless-stopped
     depends_on:

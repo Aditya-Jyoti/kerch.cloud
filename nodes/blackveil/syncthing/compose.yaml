@@ -10,7 +10,7 @@
 # Tailscale IP never gets.
 services:
   syncthing:
-    image: syncthing/syncthing
+    image: syncthing/syncthing:2.1.7
     container_name: syncthing
     hostname: blackveil
     restart: unless-stopped

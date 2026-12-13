@@ -6,7 +6,7 @@
 #   blackveil, on slat's Tailscale IP :8790 (see export/export.py).
 services:
   api:
-    image: ghcr.io/duartesantos8/opengym-api:latest
+    image: ghcr.io/duartesantos8/opengym-api:1.4.6
     container_name: open-gym-api
     restart: unless-stopped
     env_file:
@@ -21,7 +21,7 @@ services:
       - ${DATA_PATH:-/data/kerch}/open-gym/coach-auth:/coach-auth
 
   web:
-    image: ghcr.io/duartesantos8/opengym-web:latest
+    image: ghcr.io/duartesantos8/opengym-web:1.4.6
     container_name: open-gym-web
     restart: unless-stopped
     depends_on:
