@@ -1,7 +1,9 @@
-# Secrets live in Arcane (project / global variables), never in git.
+# Stack secrets are committed only as SOPS-encrypted nodes/<node>/<stack>/.env
+# (see .sops.yaml). The pre-commit hook in .githooks refuses a plain one.
 .env
 .env.*
 !.env.example
+!nodes/*/*/.env
 
 # Python bytecode
 __pycache__/

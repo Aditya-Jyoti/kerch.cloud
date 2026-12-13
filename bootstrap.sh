@@ -20,20 +20,21 @@
 #   --agent-token TOKEN    Arcane enrollment token for agents
 #   --dashboard            stateless only: kiosk TUI dashboard on the local monitor
 #   --gpu                  primary only: NVIDIA driver + Container Toolkit (reboot after)
+#   --ntfy-topic TOPIC     ntfy.sh topic for doco-cd deploy notifications
 #   --only STEPS           run only these comma-separated steps
 #   --skip STEPS           skip these comma-separated steps
 #   --yes                  don't ask before closing public SSH
 #
 # Steps, in order:
-#   base user system tailscale ssh firewall updates docker gpu arcane nodestat
-#   backup dashboard check
+#   base user system tailscale ssh firewall updates docker gpu arcane doco
+#   nodestat backup dashboard check
 set -euo pipefail
 
 REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ASSETS="$REPO_DIR/bootstrap"
 
 ROLE="" HOSTNAME_NEW="" ADMIN=aditya SSH_KEY="" TS_AUTHKEY="" TS_TAGS=""
-MANAGER_URL="" AGENT_TOKEN="" DASHBOARD=0 GPU=0 ONLY="" SKIP="" YES=0
+MANAGER_URL="" AGENT_TOKEN="" NTFY_TOPIC="" DASHBOARD=0 GPU=0 ONLY="" SKIP="" YES=0
 TIMEZONE=Asia/Kolkata
 DATA_PATH=/data/kerch
 NODESTAT_PORT=9123
@@ -88,6 +89,7 @@ while [ $# -gt 0 ]; do
     --agent-token) AGENT_TOKEN=$2; shift 2 ;;
     --dashboard) DASHBOARD=1; shift ;;
     --gpu) GPU=1; shift ;;
+    --ntfy-topic) NTFY_TOPIC=$2; shift 2 ;;
     --only) ONLY=$2; shift 2 ;;
     --skip) SKIP=$2; shift 2 ;;
     --yes|-y) YES=1; shift ;;
@@ -385,6 +387,31 @@ step_arcane() {
   fi
 }
 
+step_doco() {
+  log "doco-cd agent (deploys nodes/$HOSTNAME_NEW/ from git)"
+  local ip; ip=$(ts_ip)
+  [ -n "$ip" ] || die "no Tailscale IP; run the tailscale step first"
+  apt_install age
+  install -d -m 700 /opt/doco-cd
+  install -d -m 755 /opt/doco-cd/data
+  # The node's own age key decrypts its stacks' .env files. It never leaves
+  # the node: add the public key to .sops.yaml and re-encrypt (sops updatekeys).
+  if [ ! -f /opt/doco-cd/age.key ]; then
+    (umask 077; age-keygen -o /opt/doco-cd/age.key 2>/dev/null)
+    warn "new age key; add it to .sops.yaml for nodes/$HOSTNAME_NEW: $(age-keygen -y /opt/doco-cd/age.key)"
+  fi
+  local apikey topic
+  apikey=$(sed -n 's/^DOCO_API_KEY=//p' /opt/doco-cd/.env 2>/dev/null || true)
+  [ -n "$apikey" ] || apikey=$(openssl rand -hex 24)
+  topic=${NTFY_TOPIC:-$(sed -n 's/^NTFY_TOPIC=//p' /opt/doco-cd/.env 2>/dev/null || true)}
+  [ -n "$topic" ] || { warn "skipping: pass --ntfy-topic, then re-run with --only doco"; return; }
+  printf 'NODE=%s\nTAILSCALE_IP=%s\nDOCO_API_KEY=%s\nNTFY_TOPIC=%s\n' "$HOSTNAME_NEW" "$ip" "$apikey" "$topic" \
+    | write_if_changed /opt/doco-cd/.env 0600 || true
+  install -m 644 "$ASSETS/doco-cd/compose.yaml" /opt/doco-cd/compose.yaml
+  docker compose -f /opt/doco-cd/compose.yaml --project-directory /opt/doco-cd up -d --pull always
+  info "API (read): http://$ip:8770, key in /opt/doco-cd/.env"
+}
+
 step_nodestat() {
   log "nodestat agent (stats for the dashboard, on the Tailscale IP only)"
   local ip; ip=$(ts_ip)
@@ -535,6 +562,7 @@ step_check() {
   chk "ufw active"                       "ufw status | grep 'Status: active'"
   chk "unattended-upgrades on"           "grep -q 'Unattended-Upgrade \"1\"' /etc/apt/apt.conf.d/20auto-upgrades"
   chk "docker running"                   "docker info"
+  chk "doco-cd running"                  "docker ps --format '{{.Names}}' | grep -x doco-cd"
   chk "nodestat agent active"            "systemctl is-active nodestat-agent"
   if [ "$ROLE" = primary ]; then chk "arcane manager running" "docker ps --format '{{.Names}}' | grep -x arcane"; fi
   if [ "$ROLE" != primary ] && [ -f /opt/arcane/.env ]; then chk "arcane agent running" "docker ps --format '{{.Names}}' | grep -x arcane-agent"; fi
@@ -547,6 +575,6 @@ step_check() {
 # ------------------------------------------------------------------ main
 
 log "bootstrapping $HOSTNAME_NEW as $ROLE"
-for step in base user system tailscale ssh firewall updates docker gpu arcane nodestat backup dashboard check; do
+for step in base user system tailscale ssh firewall updates docker gpu arcane doco nodestat backup dashboard check; do
   if want "$step"; then "step_$step"; fi
 done

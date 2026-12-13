@@ -1,0 +1,49 @@
+# doco-cd agent, one per node. Installed and started by bootstrap.sh (step
+# "doco") at /opt/doco-cd, never by doco-cd itself, so a bad commit can't take
+# down the tool that deploys the fix.
+#
+# It polls this repo and deploys nodes/<NODE>/*/ (see .doco-cd.<NODE>.yml).
+# Node-specific values live in /opt/doco-cd/.env (written by bootstrap.sh):
+#   NODE, TAILSCALE_IP, DOCO_API_KEY, NTFY_TOPIC
+# and the node's age key (decrypts that node's stack .env files) in
+# /opt/doco-cd/age.key.
+services:
+  doco-cd:
+    image: ghcr.io/kimdre/doco-cd:0.140.1
+    container_name: doco-cd
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Kolkata
+      POLL_CONFIG: |
+        - url: https://github.com/Aditya-Jyoti/kerch.cloud.git
+          reference: main
+          interval: 60
+          target: ${NODE:?}
+      # Same path inside and outside, so build contexts and relative bind
+      # mounts in the checked-out stacks resolve on the host.
+      DATA_MOUNT_PATH: /opt/doco-cd/data
+      SOPS_AGE_KEY_FILE: /run/age.key
+      # REST API (read only), reachable on the tailnet for crowclub.
+      API_KEYS: |
+        - key: ${DOCO_API_KEY:?}
+          role: read
+      APPRISE_API_URL: http://apprise:8000/notify
+      APPRISE_NOTIFY_URLS: ntfys://ntfy.sh/${NTFY_TOPIC:?}
+      APPRISE_NOTIFY_LEVEL: success
+      APPRISE_NOTIFY_TITLE_TEMPLATE: "${NODE}: {{ .DefaultTitle }}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /opt/doco-cd/data:/opt/doco-cd/data
+      - /opt/doco-cd/age.key:/run/age.key:ro
+    ports:
+      - ${TAILSCALE_IP:?}:8770:80
+    cap_drop: [ALL]
+    depends_on: [apprise]
+
+  # Relays doco-cd's notifications to ntfy.
+  apprise:
+    image: caronc/apprise:2.4.0
+    container_name: doco-cd-apprise
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Kolkata

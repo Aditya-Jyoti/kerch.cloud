@@ -1,0 +1,7 @@
+# Deploy config for blackveil (its doco-cd polls with target: blackveil).
+# Every folder in nodes/blackveil/ with a compose.yaml is one stack, named after the
+# folder. A new stack is just a new folder.
+working_dir: nodes/blackveil
+auto_discovery:
+  enabled: true
+  depth: 1

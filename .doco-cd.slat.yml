@@ -1,0 +1,7 @@
+# Deploy config for slat (its doco-cd polls with target: slat).
+# Every folder in nodes/slat/ with a compose.yaml is one stack, named after the
+# folder. A new stack is just a new folder.
+working_dir: nodes/slat
+auto_discovery:
+  enabled: true
+  depth: 1
