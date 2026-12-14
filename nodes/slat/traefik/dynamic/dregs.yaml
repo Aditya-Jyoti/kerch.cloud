@@ -1,0 +1,46 @@
+# Services on dregs (stateful node) routed through this Traefik.
+# dregs's containers publish their port on dregs's Tailscale IP only.
+# Rendered as a Go template.
+http:
+  middlewares:
+    # Django admin still takes a password: refuse it for everyone.
+    paperless-deny:
+      ipAllowList:
+        sourceRange: [127.0.0.1/32]
+
+  routers:
+    open-gym:
+      rule: Host(`gym.p.{{ env "DOMAIN" }}`)
+      entryPoints: [private]
+      service: open-gym
+
+    paperless:
+      rule: Host(`paper.p.{{ env "DOMAIN" }}`)
+      entryPoints: [private]
+      service: paperless
+    # longer rule, so it wins over the router above
+    paperless-admin:
+      rule: Host(`paper.p.{{ env "DOMAIN" }}`) && PathPrefix(`/admin`)
+      entryPoints: [private]
+      middlewares: [paperless-deny]
+      service: paperless
+
+    # Public, from the edge only
+    seafile-public:
+      rule: Host(`files.{{ env "DOMAIN" }}`)
+      entryPoints: [public]
+      service: seafile
+
+  services:
+    open-gym:
+      loadBalancer:
+        servers:
+          - url: http://dregs.tail44f27b.ts.net:8002
+    paperless:
+      loadBalancer:
+        servers:
+          - url: http://dregs.tail44f27b.ts.net:8000
+    seafile:
+      loadBalancer:
+        servers:
+          - url: http://dregs.tail44f27b.ts.net:8001

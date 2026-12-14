@@ -1,4 +1,4 @@
-"""Health MCP: the Huawei band (Gadgetbridge export, synced by Syncthing) and Open Gym (feed from slat).
+"""Health MCP: the Huawei band (Gadgetbridge export, synced by Syncthing) and Open Gym (feed from dregs).
 Read-only. Times are local (TZ in compose)."""
 import json, os, sqlite3, time
 from datetime import date, datetime, timedelta
@@ -8,7 +8,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 GB_DB = os.environ.get("GADGETBRIDGE_DB", "/gadgetbridge/Gadgetbridge.db")
-GYM_URL = os.environ.get("GYM_URL", "http://slat.tail44f27b.ts.net:8790")
+GYM_URL = os.environ.get("GYM_URL", "http://dregs.tail44f27b.ts.net:8790")
 CACHE = os.environ.get("CACHE_DIR", "/data")
 STAGES = {1: "light", 2: "rem", 3: "deep", 4: "awake", 5: "nap"}  # Gadgetbridge HuaweiSleepSessionProvider
 
@@ -125,13 +125,13 @@ def band_workouts(days: int = 30) -> list[dict]:
     with gb() as con: return _band_workouts(con, days)
 
 
-# ---------- gym (Open Gym, via slat's export feed) ----------
+# ---------- gym (Open Gym, via dregs's export feed) ----------
 
 _gym = {}
 
 
 def gym(what):
-    """state or exercises from slat, cached 2 min; falls back to the last copy if slat is unreachable."""
+    """state or exercises from dregs, cached 2 min; falls back to the last copy if dregs is unreachable."""
     hit = _gym.get(what)
     if hit and time.time() - hit[0] < 120: return hit[1]
     path = os.path.join(CACHE, f"open-gym-{what}.json")
@@ -140,7 +140,7 @@ def gym(what):
         with open(path + ".tmp", "w") as f: json.dump(data, f)
         os.replace(path + ".tmp", path)
     except Exception:
-        if not os.path.exists(path): raise ToolError("Open Gym feed on slat unreachable and no saved copy yet")
+        if not os.path.exists(path): raise ToolError("Open Gym feed on dregs unreachable and no saved copy yet")
         data = json.load(open(path))
     _gym[what] = (time.time(), data); return data
 

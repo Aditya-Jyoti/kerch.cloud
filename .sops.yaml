@@ -4,6 +4,7 @@ keys:
   - &blackveil age1ggllljl7vtwau5h2es7l8hw08hxytfkdq3kaj2cywm5rwfnsas4s5nelmv
   - &slat      age19y6kmvdhyrarwqtuwywwunaway298hdc8f5lg4wgrnydh9ej73ms3jpfr4
   - &crowclub  age1vr0sah6qxdpqkvlvf3lw64m44gq89hngw63nxffffymx0gx7recqhnwtjt
+  - &dregs     age1vvhcyh4fssmk6de7vdup0r8ezhk4uadezh68r7sx2spxhlcd9c5qfyshd0
 creation_rules:
   - path_regex: ^nodes/blackveil/.*\.env$
     age: [*admin, *blackveil]
@@ -11,3 +12,5 @@ creation_rules:
     age: [*admin, *slat]
   - path_regex: ^nodes/crowclub/.*\.env$
     age: [*admin, *crowclub]
+  - path_regex: ^nodes/dregs/.*\.env$
+    age: [*admin, *dregs]

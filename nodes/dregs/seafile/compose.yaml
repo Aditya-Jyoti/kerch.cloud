@@ -66,17 +66,5 @@ services:
       SEAFILE_OIDC_CLIENT_ID: ${SEAFILE_OIDC_CLIENT_ID:?}
       SEAFILE_OIDC_CLIENT_SECRET: ${SEAFILE_OIDC_CLIENT_SECRET:?}
       SEAFILE_OIDC_ISSUER: https://id.${DOMAIN:-kerch.cloud}
-    # default: reaches db and redis; proxy: reached by Traefik
-    networks:
-      - default
-      - proxy
-    labels:
-      - traefik.enable=true
-      # Public, from the edge only
-      - traefik.http.routers.seafile-public.rule=Host(`files.${DOMAIN:-kerch.cloud}`)
-      - traefik.http.routers.seafile-public.entrypoints=public
-      - traefik.http.services.seafile.loadbalancer.server.port=80
-
-networks:
-  proxy:
-    external: true
+    ports:
+      - "${TAILSCALE_IP:-100.87.27.52}:8001:80"   # tailnet only; slat's Traefik routes files.<DOMAIN> (public entrypoint) here

@@ -30,7 +30,7 @@ services:
       - "--providers.docker.exposedbydefault=false"
       - "--providers.docker.network=proxy"
 
-      # Routes to services on other home nodes (blackveil)
+      # Routes to services on other home nodes (blackveil, dregs)
       - "--providers.file.directory=/etc/traefik/dynamic"
       - "--providers.file.watch=true"
 

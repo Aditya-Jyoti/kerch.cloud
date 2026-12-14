@@ -258,7 +258,8 @@ step_firewall() {
   log "firewall: deny incoming except the tailnet$([ "$ROLE" = edge ] && echo ', 80, 443')"
   ts_running || die "tailscale must be up before the firewall closes public SSH"
   # Warn if this session would be cut off.
-  local client=${SSH_CONNECTION%% *}
+  local client=${SSH_CONNECTION:-}
+  client=${client%% *}
   if [ -n "${SSH_CONNECTION:-}" ] && [[ $client != 100.* ]] && [ "$YES" -eq 0 ]; then
     warn "you are connected from $client, not over Tailscale; this session's SSH will stop working."
     warn "test 'ssh $ADMIN@$HOSTNAME_NEW' over Tailscale from another terminal first."

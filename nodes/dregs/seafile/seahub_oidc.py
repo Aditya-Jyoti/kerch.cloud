@@ -4,7 +4,7 @@
 # Pocket ID is the only way in: no account has a usable password (accounts
 # created through Pocket ID get none, and the initial admin's was removed and
 # the account deactivated). DISABLE_ADFS_USER_PWD_LOGIN doesn't cover admins,
-# so it isn't used. Locked out? Make a new admin on slat:
+# so it isn't used. Locked out? Make a new admin on dregs:
 #   docker exec -it seafile /opt/seafile/seafile-server-latest/reset-admin.sh
 import os
 

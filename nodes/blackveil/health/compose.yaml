@@ -1,6 +1,6 @@
 # Health MCP on blackveil: read-only Claude tools over the Huawei band
 # (Gadgetbridge's auto-export, synced into SyncthingMain/Gadgetbridge) and Open
-# Gym (workouts, bodyweight, routines, from the export feed on slat :8790).
+# Gym (workouts, bodyweight, routines, from the export feed on dregs :8790).
 # Reached on the tailnet at blackveil:8767/mcp (no auth), and publicly at
 # https://health.<DOMAIN>/mcp only with the header
 #   Authorization: Bearer <HEALTH_TOKEN>   (slat's Traefik checks it).
@@ -17,9 +17,9 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request as u\ntry: u.urlopen('http://localhost:8767/mcp', timeout=3)\nexcept u.HTTPError: pass"]
     environment:
       TZ: Asia/Kolkata
-      GYM_URL: http://slat.tail44f27b.ts.net:8790
+      GYM_URL: http://dregs.tail44f27b.ts.net:8790
     volumes:
       - "${GADGETBRIDGE_DIR:-/data/kerch/syncthing/data/folders/SyncthingMain/Gadgetbridge}:/gadgetbridge:ro"
-      - "${DATA_PATH:-/data/kerch}/health:/data"     # last copy of the Open Gym feed, for when slat is down
+      - "${DATA_PATH:-/data/kerch}/health:/data"     # last copy of the Open Gym feed, for when dregs is down
     ports: ["${TAILSCALE_IP:-100.69.97.92}:8767:8767"]  # tailnet only; public only via slat Traefik + token
     user: "1000:1000"
