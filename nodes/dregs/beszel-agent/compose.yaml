@@ -1,0 +1,19 @@
+services:
+  beszel-agent:
+    image: henrygd/beszel-agent:0.21.2
+    container_name: beszel-agent
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/agent", "health"]
+    network_mode: host
+    environment:
+      LISTEN: ${TAILSCALE_IP:-100.87.27.52}:45876
+      HUB_URL: http://100.94.215.29:8090
+      KEY: ${BESZEL_KEY:?}
+      TOKEN: ${BESZEL_TOKEN:?}
+    volumes:
+      - ${DATA_PATH:-/data/kerch}/beszel-agent:/var/lib/beszel-agent
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
+    security_opt:
+      - apparmor:unconfined
