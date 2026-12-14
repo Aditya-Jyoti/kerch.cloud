@@ -206,8 +206,11 @@ EOF
         nmcli connection modify "$ssid" 802-11-wireless.powersave 2 connection.autoconnect yes
         info "wifi '$ssid': powersave off, autoconnect on"
       done
-      for dev in $(iw dev 2>/dev/null | awk '/Interface/{print $2}'); do iw dev "$dev" set power_save off 2>/dev/null || true; done
     fi
+    # without NetworkManager nothing else turns it off, on every boot
+    echo 'ACTION=="add", SUBSYSTEM=="net", KERNEL=="wl*", RUN+="/usr/sbin/iw dev $name set power_save off"' \
+      | write_if_changed /etc/udev/rules.d/70-wifi-powersave.rules 0644 || true
+    for dev in $(iw dev 2>/dev/null | awk '/Interface/{print $2}'); do iw dev "$dev" set power_save off 2>/dev/null || true; done
   fi
   sysctl --system >/dev/null
 
