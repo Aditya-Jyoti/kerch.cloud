@@ -1,0 +1,47 @@
+# ExcaliDash (Excalidraw boards), moved from omrin. Public at dash.<DOMAIN>:
+# crowclub Traefik -> slat:8080 (public entrypoint) -> dregs:8003 -> frontend (nginx)
+# -> backend:8000. Its own login (AUTH_MODE=local).
+# Data: <DATA_PATH>/excalidash/prisma (SQLite dev.db + migrations; owned by uid 1001).
+# Pinned to 0.5.1, the version that ran on omrin; upgrading runs DB migrations, so
+# back up dev.db first.
+services:
+  backend:
+    image: zimengxiong/excalidash-backend:0.5.1
+    container_name: excalidash-backend
+    restart: unless-stopped
+    env_file:
+      - path: .env   # JWT_SECRET, CSRF_SECRET (sops; same values as on omrin, keeps sessions)
+    environment:
+      DATABASE_PROVIDER: sqlite
+      DATABASE_URL: file:/app/prisma/dev.db
+      PORT: "8000"
+      NODE_ENV: production
+      AUTH_MODE: local
+      FRONTEND_URL: https://dash.${DOMAIN:-kerch.cloud}
+      TRUST_PROXY: "true"
+      ENFORCE_HTTPS_REDIRECT: "false"
+    volumes:
+      - ${DATA_PATH:-/data/kerch}/excalidash/prisma:/app/prisma
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:8000/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  frontend:
+    image: zimengxiong/excalidash-frontend:0.5.1
+    container_name: excalidash-frontend
+    restart: unless-stopped
+    depends_on: [backend]
+    networks: [internal]
+    ports:
+      - "${TAILSCALE_IP:-100.87.27.52}:8003:80"   # tailnet only; slat's Traefik routes dash here
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:80"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  internal:

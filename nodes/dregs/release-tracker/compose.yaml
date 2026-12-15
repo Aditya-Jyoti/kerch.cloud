@@ -1,0 +1,24 @@
+# Telegram release tracker bot (github.com/Aditya-Jyoti/release-tracker), moved from omrin.
+# No ports, no route: it long-polls Telegram, so only ONE copy may run anywhere
+# (a second poller makes both fail with "409 Conflict: terminated by other getUpdates").
+# Built straight from the repo at a pinned commit; bump the hash to upgrade.
+# Data: <DATA_PATH>/release-tracker/tracker.db (SQLite: chats and tracked repos).
+services:
+  bot:
+    build: https://github.com/Aditya-Jyoti/release-tracker.git#90dc6da577bba692843d2e518e06c624a385b875
+    image: kerch/release-tracker:local
+    container_name: release-tracker
+    restart: unless-stopped
+    env_file:
+      - path: .env   # TELEGRAM_BOT_TOKEN, GITHUB_TOKEN, ALLOWED_CHAT_IDS, ... (sops)
+    environment:
+      DB_PATH: /data/tracker.db
+    volumes:
+      - ${DATA_PATH:-/data/kerch}/release-tracker:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sqlite3; sqlite3.connect('file:/data/tracker.db?mode=ro', uri=True).execute('select 1')"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

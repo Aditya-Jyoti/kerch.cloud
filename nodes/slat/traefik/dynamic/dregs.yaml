@@ -25,7 +25,17 @@ http:
       middlewares: [paperless-deny]
       service: paperless
 
+    radicale:
+      rule: Host(`cal.p.{{ env "DOMAIN" }}`)
+      entryPoints: [private]
+      service: radicale
+
     # Public, from the edge only
+    excalidash-public:
+      rule: Host(`dash.{{ env "DOMAIN" }}`)
+      entryPoints: [public]
+      service: excalidash
+
     seafile-public:
       rule: Host(`files.{{ env "DOMAIN" }}`)
       entryPoints: [public]
@@ -44,3 +54,11 @@ http:
       loadBalancer:
         servers:
           - url: http://dregs.tail44f27b.ts.net:8001
+    excalidash:
+      loadBalancer:
+        servers:
+          - url: http://dregs.tail44f27b.ts.net:8003
+    radicale:
+      loadBalancer:
+        servers:
+          - url: http://dregs.tail44f27b.ts.net:8004

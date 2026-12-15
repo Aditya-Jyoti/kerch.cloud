@@ -1,0 +1,16 @@
+# Radicale (CalDAV/CardDAV), moved from omrin. Private: cal.p.<DOMAIN>, routed by
+# slat's Traefik (nodes/slat/traefik/dynamic/dregs.yaml), so it only works on the tailnet.
+# Data in <DATA_PATH>/radicale:
+#   config   config + users (htpasswd, bcrypt; add a user: htpasswd -B users <name>)
+#   data     collections (the calendars and tasks themselves: back this up)
+# No healthcheck: the image is a single binary with no shell, curl or python inside.
+services:
+  radicale:
+    image: grepular/radicale:3.7.5
+    container_name: radicale
+    restart: unless-stopped
+    volumes:
+      - ${DATA_PATH:-/data/kerch}/radicale/config:/etc/radicale:ro
+      - ${DATA_PATH:-/data/kerch}/radicale/data:/var/lib/radicale
+    ports:
+      - "${TAILSCALE_IP:-100.87.27.52}:8004:5232"   # tailnet only; slat's Traefik routes cal.p here
