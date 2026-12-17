@@ -496,9 +496,10 @@ ExecStart=
 ExecStart=-/sbin/agetty --autologin $ADMIN --noclear %I \$TERM
 EOF
   chsh -s /bin/bash "$ADMIN"
-  local line='[ "$(tty)" = /dev/tty1 ] && [ -z "$WAYLAND_DISPLAY" ] && { cage -s -- foot -e ~/bin/dashboard.sh || ~/bin/dashboard.sh; }'
+  local line='[ "$(tty)" = /dev/tty1 ] && [ -z "$WAYLAND_DISPLAY" ] && while :; do cage -s -- foot -e ~/bin/dashboard.sh; sleep 2; done'
   touch "$ADMIN_HOME/.profile"
-  grep -qF 'cage -s -- foot -e ~/bin/dashboard.sh' "$ADMIN_HOME/.profile" || {
+  grep -qxF "$line" "$ADMIN_HOME/.profile" || {
+    sed -i '/cage -s -- foot -e ~\/bin\/dashboard.sh/d; /^export LANG=C.UTF-8 LC_ALL=C.UTF-8$/d' "$ADMIN_HOME/.profile"
     printf '\nexport LANG=C.UTF-8 LC_ALL=C.UTF-8\n%s\n' "$line" >>"$ADMIN_HOME/.profile"
   }
   chown "$ADMIN:$ADMIN" "$ADMIN_HOME/.profile"
