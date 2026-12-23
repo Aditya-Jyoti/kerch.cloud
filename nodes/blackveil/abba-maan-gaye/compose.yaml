@@ -1,8 +1,8 @@
 # Ghumakkad (abba-maan-gaye), the travel journal, public at
 # https://travel.adityajyoti.in. Builds from the public repo
 # github.com/Aditya-Jyoti/abba-maan-gaye (main); a code change there is picked
-# up on the next deploy of this stack (bump this file, or rebuild by hand:
-# docker compose build --pull && docker compose up -d).
+# up on the next deploy of this stack (pull_policy: build rebuilds every time).
+# doco-cd only redeploys when this stack's config changes, not on a comment.
 #
 # app :8810  Next.js, routed by slat's Traefik (`public` entrypoint).
 # db         Postgres, no published port at all.
@@ -44,6 +44,8 @@ services:
     build:
       context: https://github.com/Aditya-Jyoti/abba-maan-gaye.git#main
       target: migrator
+    # Always build on deploy, so a deploy picks up new code from the repo.
+    pull_policy: build
     image: kerch/abba-maan-gaye-migrate:local
     environment:
       DATABASE_URL: *database-url
@@ -59,6 +61,8 @@ services:
     build:
       context: https://github.com/Aditya-Jyoti/abba-maan-gaye.git#main
       target: runner
+    # Always build on deploy, so a deploy picks up new code from the repo.
+    pull_policy: build
     image: kerch/abba-maan-gaye:local
     restart: unless-stopped
     environment:
