@@ -229,7 +229,7 @@ def mount_label(mount):
 
 def node_lines(node, inner):
     """Stat lines shown for a node, each `inner` cells wide or less."""
-    if not node.online:
+    if not node.online and not node.up:
         return [Text("offline on the tailnet", style="bold red")]
     d = node.data
     if d is None:
@@ -507,7 +507,7 @@ def containers_body(node, room, width):
 # ---------------------------------------------------------------- panels
 
 def node_title(node):
-    alive = node.up and node.online
+    alive = node.up
     title = Text(" ")
     title.append("● " if alive else "○ ", style="bold green" if alive else "bold red")
     title.append(node.name.upper(), style="bold white")
@@ -518,6 +518,8 @@ def node_title(node):
         title.append(f" · {d.get('cpus')} cpu · up {duration(d.get('uptime', 0))}", style="grey58")
         if node.rtt is not None and not node.is_self:
             title.append(f" · {node.rtt:.0f}ms", style="grey58")
+    if node.up and not node.online:
+        title.append(" · tailscale control lost", style="yellow")
     return title.append(" ")
 
 
@@ -533,7 +535,7 @@ def node_sub(node, hidden=0):
     if hidden > 0:
         sub.append(f" · {hidden} more", style="yellow")
     sub.append(" ")
-    border = "red" if bad or not (node.up and node.online) else "grey35"
+    border = "red" if bad or not node.up else "grey35"
     return (sub if len(sub.plain) > 2 else None), border
 
 
@@ -580,7 +582,7 @@ def mini_panel(node, width):
     """Small node: cpu, ram, root disk and network, then its containers on one line."""
     inner = width - 4
     d = node.data
-    if not node.online:
+    if not node.online and not node.up:
         lines = [Text("offline on the tailnet", style="bold red")]
     elif d is None:
         lines = [Text(f"no stats from :{PORT}: {node.err}"[:inner], style="bold red")]
@@ -635,7 +637,7 @@ def placeholder_panel(name, width, height, label="free slot"):
 
 def header(state, width):
     nodes = list(state.nodes.values())
-    up = sum(1 for n in nodes if n.up and n.online)
+    up = sum(1 for n in nodes if n.up)
     rows = [c for _, c in container_rows(state) if not is_done(c)]
     running = sum(1 for c in rows if c["state"] == "running")
     bad = sum(1 for c in rows if is_bad(c))
