@@ -75,7 +75,7 @@ services:
       OIDC_ISSUER: https://id.kerch.cloud
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
-      OIDC_EDITOR_GROUP: abba-maan-gaye
+      OIDC_EDITOR_GROUP: abba_maan_gaye
     volumes: ["${DATA_PATH:-/data/kerch}/abba-maan-gaye/media:/data/media"]
     ports: ["${TAILSCALE_IP:-100.69.97.92}:8810:3000"]   # tailnet only; public via slat Traefik
     depends_on:
