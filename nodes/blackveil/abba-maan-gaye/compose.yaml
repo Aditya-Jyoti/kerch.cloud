@@ -14,8 +14,10 @@
 # Before the first deploy, on blackveil:
 #   install -d /data/kerch/abba-maan-gaye/pgdata
 #   install -d -o 1000 -g 1000 /data/kerch/abba-maan-gaye/media
-# Variables, in the encrypted .env:
-#   POSTGRES_PASSWORD  openssl rand -hex 24 (no URL-special characters)
+# Variables, in the encrypted .env (sops nodes/blackveil/abba-maan-gaye/.env):
+#   POSTGRES_PASSWORD   openssl rand -hex 24 (no URL-special characters)
+#   OIDC_CLIENT_ID      Pocket ID client "Ghumakkad", callback
+#   OIDC_CLIENT_SECRET    https://travel.adityajyoti.in/auth/callback, PKCE on
 # Editor account, once it is up:
 #   docker compose -p abba-maan-gaye run --rm migrate node scripts/create-user.mjs you@example.com "Name"
 x-database-url: &database-url postgres://ghumakkad:${POSTGRES_PASSWORD:?}@db:5432/ghumakkad
@@ -62,6 +64,14 @@ services:
     environment:
       DATABASE_URL: *database-url
       COOKIE_SECURE: "true"
+      # Sign-in with Pocket ID. The whole site is members-only; members of
+      # OIDC_EDITOR_GROUP may edit, any other Pocket ID account may read.
+      # Until OIDC_CLIENT_ID/SECRET are set, OIDC is off and password login works.
+      APP_URL: https://travel.adityajyoti.in
+      OIDC_ISSUER: https://id.kerch.cloud
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_EDITOR_GROUP: abba-maan-gaye
     volumes: ["${DATA_PATH:-/data/kerch}/abba-maan-gaye/media:/data/media"]
     ports: ["${TAILSCALE_IP:-100.69.97.92}:8810:3000"]   # tailnet only; public via slat Traefik
     depends_on:
