@@ -31,15 +31,18 @@ DISCOVER_EVERY = 30.0
 TOP_MARGIN = 2  # blank rows above the top bar (top edge of the monitor is covered)
 PEAK_WINDOW = 600  # seconds of history used for the peak values
 
-# Screen grid, top to bottom. None is a free slot: the first discovered node not
-# named here goes into it.
-MINI = "@mini"  # cell holding the small nodes (tagged MINI_TAGS), stacked
-COLS = 3
+# Screen grid, top to bottom, as (style, cells). None is a free slot for the
+# first unpinned node; MINI is a slot for a node tagged MINI_TAGS.
+#   compact: stats + services as name chips (short rows)
+#   full:    stats + services table with cpu/mem/uptime (gets the spare height)
+#   mini:    one stats line + one line of services (fixed MINI_H rows)
+MINI = "@mini"
 LAYOUT = [
-    ["blackveil", "crowclub", None],
-    ["dregs", "slat", MINI],
+    ("compact", ["blackveil", "crowclub", None]),
+    ("full", ["dregs", "slat"]),
+    ("mini", [MINI, MINI]),
 ]
-PINNED = {name for row in LAYOUT for name in row if name and name != MINI}
+PINNED = {n for _, row in LAYOUT for n in row if n and n != MINI}
 MINI_TAGS = {"tag:proxy", "tag:vpn"}
 
 LABEL_W, VALUE_W = 5, 15
@@ -184,26 +187,29 @@ class State:
         return sorted(self.nodes.values(), key=lambda n: (not n.is_self, n.name))
 
     def grid(self):
-        """LAYOUT with names resolved to Nodes. A pinned name not on the tailnet
-        stays a string; MINI becomes the list of small nodes; free slots take
-        other unpinned nodes, extra ones get new rows."""
+        """[(style, cells)] with names resolved to Nodes. A pinned name not on
+        the tailnet stays a string; empty slots stay None / MINI; nodes that
+        do not fit get extra rows."""
         rest = [n for n in self.ordered() if n.name not in PINNED]
         minis = [n for n in rest if n.mini]
         extra = [n for n in rest if not n.mini]
         rows = []
-        for row in LAYOUT:
+        for style, row in LAYOUT:
             cells = []
             for name in row:
                 if name is None:
                     cells.append(extra.pop(0) if extra else None)
                 elif name == MINI:
-                    cells.append(minis)
+                    cells.append(minis.pop(0) if minis else MINI)
                 else:
                     cells.append(self.nodes.get(name, name))
-            rows.append(cells)
+            rows.append((style, cells))
         while extra:
-            rows.append((extra[:COLS] + [None] * COLS)[:COLS])
-            extra = extra[COLS:]
+            rows.append(("compact", (extra[:3] + [None] * 3)[:3]))
+            extra = extra[3:]
+        while minis:
+            rows.append(("mini", (minis[:2] + [MINI])[:2]))
+            minis = minis[2:]
         return rows
 
 
@@ -223,9 +229,8 @@ def mount_label(mount):
     return "DISK" if mount == "/" else mount.rstrip("/").rsplit("/", 1)[-1].upper()[:LABEL_W - 1]
 
 
-def node_lines(node, inner, mini=False):
-    """Stat lines shown for a node, each `inner` cells wide or less. `mini`
-    keeps only cpu, ram and the root disk."""
+def node_lines(node, inner):
+    """Stat lines shown for a node, each `inner` cells wide or less."""
     if not node.online:
         return [Text("offline on the tailnet", style="bold red")]
     d = node.data
@@ -234,15 +239,6 @@ def node_lines(node, inner, mini=False):
     lines = []
     if not node.up:
         lines.append(Text(f"stale {time.time() - node.ok_at:.0f}s: {node.err}"[:inner], style="bold red"))
-
-    up = f"up {duration(d.get('uptime', 0))}"
-    meta = Text(f"{d.get('cpus')} cpu", style="grey58")
-    if node.rtt is not None and not node.is_self:
-        meta.append(f" · {node.rtt:.0f}ms", style="grey58")
-    meta.truncate(max(0, inner - len(up) - 2))
-    meta.append(" " * (inner - len(meta.plain) - len(up)))
-    meta.append(up, style="grey85")
-    lines.append(meta)
 
     cpu = d.get("cpu", 0.0)
     v = Text()
@@ -254,15 +250,15 @@ def node_lines(node, inner, mini=False):
     m = d.get("mem", {})
     mp = 100 * m.get("used", 0) / max(1, m.get("total", 1))
     lines.append(stat_row("RAM", mp, f"{human(m.get('used'))} / {human(m.get('total'))}", inner))
-    if m.get("swap_used") and not mini:
+    if m.get("swap_used"):
         sp = 100 * m["swap_used"] / m["swap_total"]
         lines.append(stat_row("SWAP", sp, f"{human(m['swap_used'])} / {human(m['swap_total'])}", inner))
 
-    for fs in d.get("fs", [])[:1 if mini else 3]:
+    for fs in d.get("fs", [])[:3]:
         fp = 100 * fs["used"] / max(1, fs["total"])
         lines.append(stat_row(mount_label(fs["mount"]), fp, f"{human(fs['used'])} / {human(fs['total'])}", inner))
 
-    for g in (d.get("gpu") or [])[:0 if mini else 1]:
+    for g in (d.get("gpu") or [])[:1]:
         if "error" in g:
             lines.append(Text(f"nvidia-smi: {g['error']}"[:inner], style="red"))
             continue
@@ -276,7 +272,7 @@ def node_lines(node, inner, mini=False):
         lines.append(stat_row("VRAM", vp, f"{human(g['mem_used'])} / {human(g['mem_total'])}", inner))
 
     bat = d.get("battery")
-    if bat and not mini:
+    if bat:
         bp = bat.get("percent") or 0
         st = bat.get("status", "?")
         style = "bold red" if bp < 20 else ("yellow" if bp < 50 or st == "Discharging" else "green")
@@ -436,12 +432,50 @@ def infra_lines(infra, width):
     return lines
 
 
+def chip(svc):
+    t = svc.dot().append(f" {svc.name}", style="bold red" if svc.bad else ("grey93" if svc.running else "grey50"))
+    if len(svc.members) > 1:
+        t.append(f" ×{len(svc.members)}", style=LABEL)
+    for c in svc.sick if len(svc.members) > 1 else []:
+        t.append(f" {c.get('service') or c['name']}:{problem_text(c)}", style="red")
+    return t
+
+
+def compact_lines(node, width):
+    """Services as name chips, two per line, then the infra line."""
+    apps, infra = services(node)
+    col = width // 2
+    lines = []
+    for i in range(0, len(apps), 2):
+        a = chip(apps[i])
+        a.truncate(col - 1, overflow="ellipsis")
+        t = a.append(" " * (col - len(a.plain)))
+        if i + 1 < len(apps):
+            b = chip(apps[i + 1])
+            b.truncate(width - col, overflow="ellipsis")
+            t.append_text(b)
+        lines.append(t)
+    return lines + infra_lines(infra, width)
+
+
+def compact_body(node, room, width):
+    cts = (node.data or {}).get("containers")
+    if node.data is None:
+        return Text("no data", style="grey50"), 0
+    if not cts:
+        return Text("docker not available" if cts is None else "no containers", style="grey50"), 0
+    lines = compact_lines(node, width)
+    if len(lines) <= room:
+        return Group(*lines), 0
+    return Group(*lines[:room]), len(lines) - room
+
+
 def containers_need(node, width):
     if not (node.data or {}).get("containers"):
         return 1
     apps, infra = services(node)
     chips = infra_lines(infra, width)
-    return (1 + sum(len(app_rows(s)) for s in apps) if apps else 0) + (len(chips) + 1 if chips and apps else len(chips))
+    return (1 + sum(len(app_rows(s)) for s in apps) if apps else 0) + len(chips)
 
 
 def containers_body(node, room, width):
@@ -455,9 +489,9 @@ def containers_body(node, room, width):
         return Text("no containers", style="grey50"), 0
     apps, infra = services(node)
     chips = infra_lines(infra, width)
-    if len(chips) > max(0, room - 3):
-        chips = chips[:max(0, room - 3)]
-    fit = max(1, room - 1 - (len(chips) + 1 if chips else 0))
+    if len(chips) > max(0, room - 2):
+        chips = chips[:max(0, room - 2)]
+    fit = max(1, room - 1 - len(chips))
     rows, hidden = [], 0
     for s in apps:
         r = app_rows(s)
@@ -466,9 +500,7 @@ def containers_body(node, room, width):
         else:
             hidden += 1
     parts = [app_table(rows)] if apps else []
-    if chips:
-        parts += ([Text("")] if apps else []) + chips
-    return Group(*parts), hidden
+    return Group(*parts, *chips), hidden
 
 
 # ---------------------------------------------------------------- panels
@@ -480,6 +512,11 @@ def node_title(node):
     title.append(node.name.upper(), style="bold white")
     if node.is_self:
         title.append(" · here", style="grey50")
+    d = node.data
+    if d:
+        title.append(f" · {d.get('cpus')} cpu · up {duration(d.get('uptime', 0))}", style="grey58")
+        if node.rtt is not None and not node.is_self:
+            title.append(f" · {node.rtt:.0f}ms", style="grey58")
     return title.append(" ")
 
 
@@ -499,33 +536,68 @@ def node_sub(node, hidden=0):
     return (sub if len(sub.plain) > 2 else None), border
 
 
-def node_panel(node, width, height, stat_rows):
+def node_panel(node, width, height, stat_rows, compact=False):
     inner = width - 4
     lines = node_lines(node, inner)
     lines += [Text("")] * max(0, stat_rows - len(lines))
-    body, hidden = containers_body(node, height - 2 - stat_rows - 1, inner)
+    body, hidden = (compact_body if compact else containers_body)(node, height - 2 - stat_rows - 1, inner)
     sub, border = node_sub(node, hidden)
     return Panel(Group(*lines, Rule(style="grey23"), body), title=node_title(node), title_align="left",
                  subtitle=sub, subtitle_align="right",
                  height=height, width=width, border_style=border, box=box.ROUNDED, padding=(0, 1))
 
 
-MINI_H = 2 + 4  # border + meta, cpu, ram, disk
+MINI_H = 4  # border + stats line + services line
 
 
-def mini_cell(nodes, width, height):
-    if not nodes:
-        return placeholder_panel(None, width, height, "proxy slot")
-    hs = [height // len(nodes)] * len(nodes)
-    hs[-1] += height - sum(hs)
-    panels = []
-    for n, h in zip(nodes, hs):
-        lines = node_lines(n, width - 4, mini=True)[:max(1, h - 2)]
-        sub, border = node_sub(n)
-        panels.append(Panel(Group(*lines), title=node_title(n), title_align="left", subtitle=sub,
-                            subtitle_align="right", height=h, width=width, border_style=border,
-                            box=box.ROUNDED, padding=(0, 1)))
-    return Group(*panels)
+def mini_stat(label, pct, value, bw, vw, style=None):
+    t = Text().append(label + " ", style=LABEL).append_text(bar(pct, bw, style))
+    v = value if isinstance(value, Text) else Text(value, style=style or level(pct))
+    return t.append(" " * max(1, vw + 1 - len(v.plain))).append_text(v)
+
+
+def mini_panel(node, width):
+    """Thin panel: cpu, ram and root disk on one line, containers on the next."""
+    inner = width - 4
+    d = node.data
+    title = node_title(node)
+    if not node.online:
+        lines = [Text("offline on the tailnet", style="bold red")]
+    elif d is None:
+        lines = [Text(f"no stats from :{PORT}: {node.err}"[:inner], style="bold red")]
+    else:
+        cpu = d.get("cpu", 0.0)
+        m = d.get("mem", {})
+        mp = 100 * m.get("used", 0) / max(1, m.get("total", 1))
+        fs = (d.get("fs") or [{}])[0]
+        fp = 100 * fs.get("used", 0) / max(1, fs.get("total", 1))
+        vals = [("CPU", cpu, f"{cpu:.0f}%", 4),
+                ("RAM", mp, f"{human(m.get('used'))} / {human(m.get('total'))}", 13),
+                ("DISK", fp, f"{human(fs.get('used'))} / {human(fs.get('total'))}", 15)]
+        fixed = sum(len(l) + 1 + vw + 1 for l, _, _, vw in vals) + 3 * (len(vals) - 1)
+        bw = max(4, (inner - fixed) // len(vals))
+        line = Text()
+        for i, (l, pct, v, vw) in enumerate(vals):
+            if i:
+                line.append("   ")
+            line.append_text(mini_stat(l, pct, v, bw, vw))
+        if not node.up:
+            line = Text(f"stale {time.time() - node.ok_at:.0f}s: {node.err}"[:inner], style="bold red")
+        cts = [c for c in d.get("containers") or [] if not is_done(c)]
+        chips = Text()
+        groups = {}
+        for c in cts:
+            groups.setdefault(c.get("project") or c["name"], []).append(c)
+        for name, members in sorted(groups.items()):
+            svc = Service(name, members)
+            chips.append_text(svc.dot()).append(f" {name}  ", style="grey70" if svc.running else "grey42")
+        if not cts:
+            chips = Text("no containers", style="grey42")
+        chips.truncate(inner, overflow="ellipsis")
+        lines = [line, chips]
+    sub, border = node_sub(node)
+    return Panel(Group(*lines), title=title, title_align="left", subtitle=sub, subtitle_align="right",
+                 height=MINI_H, width=width, border_style=border, box=box.ROUNDED, padding=(0, 1))
 
 
 def placeholder_panel(name, width, height, label="free slot"):
@@ -571,56 +643,47 @@ def footer(state, width):
     return t
 
 
-def split_heights(total, bases, wants):
-    """Give each row its base height, then share what is left by how much more
-    each row could use; spare lines go to every row evenly."""
-    spare = total - sum(bases)
-    if spare < 0:
-        return [total // len(bases)] * (len(bases) - 1) + [total - total // len(bases) * (len(bases) - 1)]
-    extra = [0] * len(bases)
-    want = sum(wants)
-    if spare > 0 and want:
-        for i, w in enumerate(wants):
-            extra[i] = min(w, spare * w // want)
-    left = spare - sum(extra)
-    if left > 0:
-        for i in range(len(bases)):
-            extra[i] += left // len(bases) + (1 if i < left % len(bases) else 0)
-    return [b + e for b, e in zip(bases, extra)]
-
-
 def render(state, console):
     w, h = console.size
     grid = state.grid()
-    ws = [w // COLS] * COLS
-    ws[-1] += w - sum(ws)
 
-    stat_rows, bases, wants = [], [], []
-    for row in grid:
+    plan = []  # (style, cells, widths, stat_rows, need)
+    for style, row in grid:
+        ws = [w // len(row)] * len(row)
+        ws[-1] += w - sum(ws)
         nodes = [(c, cw) for c, cw in zip(row, ws) if isinstance(c, Node)]
-        minis = next((c for c in row if isinstance(c, list)), [])
         sr = max([len(node_lines(c, cw - 4)) for c, cw in nodes] + [1])
-        need = max([sr + 1 + containers_need(c, cw - 4) for c, cw in nodes] + [0])
-        base = sr + 1 + 3 if nodes else 0
-        base = max(base, len(minis) * MINI_H - 2, 4)
-        stat_rows.append(sr)
-        bases.append(2 + base)
-        wants.append(max(0, need - base))
+        if style == "mini":
+            need = MINI_H
+        elif style == "compact":
+            need = 2 + sr + 1 + max([len(compact_lines(c, cw - 4)) for c, cw in nodes] + [1])
+        else:
+            need = 2 + sr + 1 + max([containers_need(c, cw - 4) for c, cw in nodes] + [1])
+        plan.append((style, row, ws, sr, need))
 
+    # mini and compact rows get what they need, full rows share the rest
     avail = h - TOP_MARGIN - 2
-    heights = split_heights(avail, bases, wants)
+    fixed = sum(n for st, *_, n in plan if st != "full")
+    full = [p for p in plan if p[0] == "full"]
+    spare = max(0, avail - fixed)
+    full_h = [spare // len(full)] * len(full) if full else []
+    if full_h:
+        full_h[-1] += spare - sum(full_h)
+    full_h = iter(full_h)
 
     parts = [Text("")] * TOP_MARGIN + [header(state, w)]
-    for row, sr, rh in zip(grid, stat_rows, heights):
+    for style, row, ws, sr, need in plan:
+        rh = next(full_h) if style == "full" else need
         g = Table.grid(padding=0)
         for cw in ws:
             g.add_column(width=cw)
         cells = []
         for c, cw in zip(row, ws):
             if isinstance(c, Node):
-                cells.append(node_panel(c, cw, rh, sr))
-            elif isinstance(c, list):
-                cells.append(mini_cell(c, cw, rh))
+                cells.append(mini_panel(c, cw) if style == "mini"
+                             else node_panel(c, cw, rh, sr, compact=style == "compact"))
+            elif c == MINI:
+                cells.append(placeholder_panel(None, cw, rh, "proxy slot"))
             else:
                 cells.append(placeholder_panel(c, cw, rh))
         g.add_row(*cells)
