@@ -22,6 +22,13 @@ http:
         customRequestHeaders:
           Authorization: 'Basic {{ env "SYNCTHING_GUI_AUTH" }}'
 
+    # www.adityajyoti.in -> adityajyoti.in, keeping the path.
+    website-www-redirect:
+      redirectRegex:
+        regex: '^https?://www\.adityajyoti\.in/(.*)'
+        replacement: 'https://adityajyoti.in/${1}'
+        permanent: true
+
   routers:
     syncthing:
       rule: Host(`sync.p.{{ env "DOMAIN" }}`)
@@ -36,6 +43,38 @@ http:
       rule: Host(`bacchat.p.{{ env "DOMAIN" }}`)
       entryPoints: [private]
       service: bacchat-cloud
+
+    # adityajyoti.in (personal site). Static pages from the `website` container
+    # (deployed by doco-cd from the site's own repo); /api/ goes to the
+    # messages backend. The longer rule wins, so /api/ never hits nginx.
+    website-public:
+      rule: Host(`adityajyoti.in`)
+      entryPoints: [public]
+      service: website
+    website-api-public:
+      rule: Host(`adityajyoti.in`) && PathPrefix(`/api/`)
+      entryPoints: [public]
+      service: website-messages
+    website-www-public:
+      rule: Host(`www.adityajyoti.in`)
+      entryPoints: [public]
+      middlewares: [website-www-redirect]
+      service: noop@internal
+
+    # The contact form's inbox. Tailnet only, behind Tinyauth; the app asks
+    # for its own INBOX_PASSWORD as well (Basic auth), which also covers
+    # tailnet devices hitting blackveil:8802 directly.
+    website-inbox:
+      rule: Host(`inbox.p.{{ env "DOMAIN" }}`)
+      entryPoints: [private]
+      middlewares: [tinyauth]
+      service: website-inbox
+
+    # Ghumakkad (abba-maan-gaye), the travel journal.
+    travel-public:
+      rule: Host(`travel.adityajyoti.in`)
+      entryPoints: [public]
+      service: abba-maan-gaye
 
 {{ if env "BACCHAT_MCP_TOKEN" }}
     # Bacchat MCP for Claude, same pattern as brain below: only requests with
@@ -94,3 +133,19 @@ http:
       loadBalancer:
         servers:
           - url: http://blackveil.tail44f27b.ts.net:8767
+    website:
+      loadBalancer:
+        servers:
+          - url: http://blackveil.tail44f27b.ts.net:8800
+    website-messages:
+      loadBalancer:
+        servers:
+          - url: http://blackveil.tail44f27b.ts.net:8801
+    website-inbox:
+      loadBalancer:
+        servers:
+          - url: http://blackveil.tail44f27b.ts.net:8802
+    abba-maan-gaye:
+      loadBalancer:
+        servers:
+          - url: http://blackveil.tail44f27b.ts.net:8810

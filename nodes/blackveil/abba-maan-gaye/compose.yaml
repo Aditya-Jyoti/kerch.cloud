@@ -1,0 +1,73 @@
+# Ghumakkad (abba-maan-gaye), the travel journal, public at
+# https://travel.adityajyoti.in. Builds from the public repo
+# github.com/Aditya-Jyoti/abba-maan-gaye (main); a code change there is picked
+# up on the next deploy of this stack (bump this file, or rebuild by hand:
+# docker compose build --pull && docker compose up -d).
+#
+# app :8810  Next.js, routed by slat's Traefik (`public` entrypoint).
+# db         Postgres, no published port at all.
+# migrate    applies migrations, then exits; app waits for it.
+#
+# Stateful, unlike the rest of blackveil: the database and uploaded photos
+# live in <DATA_PATH>/abba-maan-gaye. Include it in backups.
+#
+# Before the first deploy, on blackveil:
+#   install -d /data/kerch/abba-maan-gaye/pgdata
+#   install -d -o 1000 -g 1000 /data/kerch/abba-maan-gaye/media
+# Variables, in the encrypted .env:
+#   POSTGRES_PASSWORD  openssl rand -hex 24 (no URL-special characters)
+# Editor account, once it is up:
+#   docker compose -p abba-maan-gaye run --rm migrate node scripts/create-user.mjs you@example.com "Name"
+x-database-url: &database-url postgres://ghumakkad:${POSTGRES_PASSWORD:?}@db:5432/ghumakkad
+
+services:
+  db:
+    container_name: abba-maan-gaye-db
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ghumakkad
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ghumakkad
+    volumes: ["${DATA_PATH:-/data/kerch}/abba-maan-gaye/pgdata:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ghumakkad -d ghumakkad"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    security_opt: ["no-new-privileges:true"]
+
+  migrate:
+    container_name: abba-maan-gaye-migrate
+    build:
+      context: https://github.com/Aditya-Jyoti/abba-maan-gaye.git#main
+      target: migrator
+    image: kerch/abba-maan-gaye-migrate:local
+    environment:
+      DATABASE_URL: *database-url
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  app:
+    container_name: abba-maan-gaye
+    build:
+      context: https://github.com/Aditya-Jyoti/abba-maan-gaye.git#main
+      target: runner
+    image: kerch/abba-maan-gaye:local
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *database-url
+      COOKIE_SECURE: "true"
+    volumes: ["${DATA_PATH:-/data/kerch}/abba-maan-gaye/media:/data/media"]
+    ports: ["${TAILSCALE_IP:-100.69.97.92}:8810:3000"]   # tailnet only; public via slat Traefik
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs: [/tmp, /app/.next/cache]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

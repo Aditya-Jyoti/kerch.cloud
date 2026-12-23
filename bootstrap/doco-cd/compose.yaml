@@ -6,11 +6,16 @@ services:
     restart: unless-stopped
     environment:
       TZ: Asia/Kolkata
+      # DOCO_EXTRA_POLL (optional, per node, in /opt/doco-cd/.env): one more
+      # repo that carries its own .doco-cd.<node>.yml, as a one-line YAML list
+      # item. blackveil: the personal site, so a push there redeploys it.
+      #   DOCO_EXTRA_POLL='- {url: https://github.com/Aditya-Jyoti/adityajyoti.com.git, reference: main, interval: 60, target: blackveil}'
       POLL_CONFIG: |
         - url: https://github.com/Aditya-Jyoti/kerch.cloud.git
           reference: main
           interval: 60
           target: ${NODE:?}
+        ${DOCO_EXTRA_POLL:-}
       DATA_MOUNT_PATH: /opt/doco-cd/data
       SOPS_AGE_KEY_FILE: /run/age.key
       API_KEYS: |

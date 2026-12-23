@@ -360,7 +360,10 @@ step_doco() {
   [ -n "$apikey" ] || apikey=$(openssl rand -hex 24)
   ntfy=${NTFY_URL:-$(sed -n 's/^NTFY_URL=//p' /opt/doco-cd/.env 2>/dev/null || true)}
   [ -n "$ntfy" ] || { warn "skipping: pass --ntfy-url, then re-run with --only doco"; return; }
-  printf 'NODE=%s\nTAILSCALE_IP=%s\nDOCO_API_KEY=%s\nNTFY_URL=%s\n' "$HOSTNAME_NEW" "$ip" "$apikey" "$ntfy" \
+  # Kept across re-runs: an optional extra repo to poll (see doco-cd/compose.yaml).
+  local extra; extra=$(grep '^DOCO_EXTRA_POLL=' /opt/doco-cd/.env 2>/dev/null || true)
+  { printf 'NODE=%s\nTAILSCALE_IP=%s\nDOCO_API_KEY=%s\nNTFY_URL=%s\n' "$HOSTNAME_NEW" "$ip" "$apikey" "$ntfy"
+    [ -z "$extra" ] || printf '%s\n' "$extra"; } \
     | write_if_changed /opt/doco-cd/.env 0600 || true
   install -m 644 "$ASSETS/doco-cd/compose.yaml" /opt/doco-cd/compose.yaml
   docker compose -f /opt/doco-cd/compose.yaml --project-directory /opt/doco-cd up -d --pull always
