@@ -212,6 +212,10 @@ EOF
       | write_if_changed /etc/udev/rules.d/70-wifi-powersave.rules 0644 || true
     for dev in $(iw dev 2>/dev/null | awk '/Interface/{print $2}'); do iw dev "$dev" set power_save off 2>/dev/null || true; done
   fi
+  # dhcpcd rewrites resolv.conf on every lease renewal, fighting tailscale's MagicDNS
+  if [ -f /etc/dhcpcd.conf ] && ! grep -qx 'nohook resolv.conf' /etc/dhcpcd.conf; then
+    echo 'nohook resolv.conf' >>/etc/dhcpcd.conf
+  fi
   sysctl --system >/dev/null
 
   # quiet logins
