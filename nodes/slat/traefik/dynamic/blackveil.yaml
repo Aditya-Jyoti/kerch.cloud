@@ -44,9 +44,10 @@ http:
       entryPoints: [private]
       service: bacchat-cloud
 
-    # adityajyoti.in (personal site). Static pages from the `website` container
-    # (deployed by doco-cd from the site's own repo); /api/ goes to the
-    # messages backend. The longer rule wins, so /api/ never hits nginx.
+    # adityajyoti.in (personal site). Both containers come from the site's own
+    # repo (its deploy/compose.yaml, deployed by doco-cd): static pages from
+    # `website`, /api/ from `website-messages`. The longer rule wins, so /api/
+    # never hits nginx.
     website-public:
       rule: Host(`adityajyoti.in`)
       entryPoints: [public]
