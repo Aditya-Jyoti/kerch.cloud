@@ -276,6 +276,8 @@ class Sampler:
             snap.update(cpu=0.0, cores=[0.0] * self.ncpu, iowait=0.0,
                         net={"rx": 0, "tx": 0}, disk_io={"read": 0, "write": 0})
 
+        snap["net_total"] = {"rx": net[0], "tx": net[1]}
+
         if containers is None:
             snap["containers"] = None
         else:

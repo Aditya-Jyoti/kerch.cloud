@@ -29,7 +29,7 @@ POLL = 2.0
 STALE = 10.0
 DISCOVER_EVERY = 30.0
 TOP_MARGIN = 2  # blank rows above the top bar (top edge of the monitor is covered)
-PEAK_WINDOW = 600  # seconds of history used for the peak values
+NET_WINDOW = 300  # seconds of network history in the proxy sparkline
 
 # Screen grid, top to bottom, as (style, cells). None is a free slot for the
 # first unpinned node; MINI is a slot for a node tagged MINI_TAGS.
@@ -116,8 +116,7 @@ class Node:
         self.err = "connecting"
         self.rtt = None
         self.last_ts = None
-        self.cpu_hist = deque(maxlen=int(PEAK_WINDOW / POLL))
-        self.mem_hist = deque(maxlen=int(PEAK_WINDOW / POLL))
+        self.net_hist = deque(maxlen=int(NET_WINDOW / POLL))
         self.thread = threading.Thread(target=self.loop, daemon=True)
         self.thread.start()
 
@@ -129,9 +128,8 @@ class Node:
                     data = json.loads(r.read())
                 self.rtt = (time.monotonic() - t0) * 1000
                 if data.get("ts") != self.last_ts:
-                    self.cpu_hist.append(data.get("cpu", 0.0))
-                    m = data.get("mem") or {}
-                    self.mem_hist.append(100 * m.get("used", 0) / max(1, m.get("total", 1)))
+                    n = data.get("net") or {}
+                    self.net_hist.append(n.get("rx", 0) + n.get("tx", 0))
                     self.last_ts = data.get("ts")
                 self.data, self.ok_at, self.err = data, time.time(), None
             except Exception as e:
@@ -547,57 +545,76 @@ def node_panel(node, width, height, stat_rows, compact=False):
                  height=height, width=width, border_style=border, box=box.ROUNDED, padding=(0, 1))
 
 
-MINI_H = 4  # border + stats line + services line
+MINI_H = 2 + 5  # border + cpu, ram, disk, net, services
+
+SPARK = " ▁▂▃▄▅▆▇█"
 
 
-def mini_stat(label, pct, value, bw, vw, style=None):
-    t = Text().append(label + " ", style=LABEL).append_text(bar(pct, bw, style))
-    v = value if isinstance(value, Text) else Text(value, style=style or level(pct))
-    return t.append(" " * max(1, vw + 1 - len(v.plain))).append_text(v)
+def sparkline(values, width):
+    vals = list(values)[-width:]
+    top = max(vals, default=0) or 1
+    t = Text(" " * (width - len(vals)))
+    for v in vals:
+        t.append(SPARK[min(8, round(8 * v / top))], style="#5fd7ff")
+    return t
+
+
+def net_row(node, width):
+    """NET  sparkline of rx+tx  ↓rx/s ↑tx/s  Σ↓total ↑total"""
+    d = node.data
+    n = d.get("net") or {}
+    v = Text().append("↓", style="grey50").append(f"{human(n.get('rx', 0))}/s ", style="grey85")
+    v.append("↑", style="grey50").append(f"{human(n.get('tx', 0))}/s", style="grey85")
+    tot = d.get("net_total")
+    if tot:
+        v.append("  boot ", style="grey42").append(f"↓{human(tot['rx'])} ↑{human(tot['tx'])}", style="grey70")
+    sw = max(4, width - LABEL_W - len(v.plain) - 1)
+    t = Text().append(f"{'NET':<{LABEL_W}}", style=LABEL).append_text(sparkline(node.net_hist, sw))
+    return t.append(" " * max(1, width - LABEL_W - sw - len(v.plain))).append_text(v)
 
 
 def mini_panel(node, width):
-    """Thin panel: cpu, ram and root disk on one line, containers on the next."""
+    """Small node: cpu, ram, root disk and network, then its containers on one line."""
     inner = width - 4
     d = node.data
-    title = node_title(node)
     if not node.online:
         lines = [Text("offline on the tailnet", style="bold red")]
     elif d is None:
         lines = [Text(f"no stats from :{PORT}: {node.err}"[:inner], style="bold red")]
     else:
+        lines = []
+        if not node.up:
+            lines.append(Text(f"stale {time.time() - node.ok_at:.0f}s: {node.err}"[:inner], style="bold red"))
         cpu = d.get("cpu", 0.0)
+        v = Text()
+        if d.get("temp") is not None:
+            v.append(f"{d['temp']:.0f}°C  ", style=temp_style(d["temp"]))
+        v.append(f"{cpu:3.0f}%", style=level(cpu))
+        lines.append(stat_row("CPU", cpu, v, inner))
         m = d.get("mem", {})
         mp = 100 * m.get("used", 0) / max(1, m.get("total", 1))
+        lines.append(stat_row("RAM", mp, f"{human(m.get('used'))} / {human(m.get('total'))}", inner))
         fs = (d.get("fs") or [{}])[0]
-        fp = 100 * fs.get("used", 0) / max(1, fs.get("total", 1))
-        vals = [("CPU", cpu, f"{cpu:.0f}%", 4),
-                ("RAM", mp, f"{human(m.get('used'))} / {human(m.get('total'))}", 13),
-                ("DISK", fp, f"{human(fs.get('used'))} / {human(fs.get('total'))}", 15)]
-        fixed = sum(len(l) + 1 + vw + 1 for l, _, _, vw in vals) + 3 * (len(vals) - 1)
-        bw = max(4, (inner - fixed) // len(vals))
-        line = Text()
-        for i, (l, pct, v, vw) in enumerate(vals):
-            if i:
-                line.append("   ")
-            line.append_text(mini_stat(l, pct, v, bw, vw))
-        if not node.up:
-            line = Text(f"stale {time.time() - node.ok_at:.0f}s: {node.err}"[:inner], style="bold red")
+        if fs:
+            fp = 100 * fs["used"] / max(1, fs["total"])
+            lines.append(stat_row("DISK", fp, f"{human(fs['used'])} / {human(fs['total'])}", inner))
+        lines.append(net_row(node, inner))
         cts = [c for c in d.get("containers") or [] if not is_done(c)]
-        chips = Text()
         groups = {}
         for c in cts:
             groups.setdefault(c.get("project") or c["name"], []).append(c)
+        chips = Text()
         for name, members in sorted(groups.items()):
             svc = Service(name, members)
             chips.append_text(svc.dot()).append(f" {name}  ", style="grey70" if svc.running else "grey42")
         if not cts:
             chips = Text("no containers", style="grey42")
         chips.truncate(inner, overflow="ellipsis")
-        lines = [line, chips]
+        lines = lines[:MINI_H - 3] + [chips]
     sub, border = node_sub(node)
-    return Panel(Group(*lines), title=title, title_align="left", subtitle=sub, subtitle_align="right",
-                 height=MINI_H, width=width, border_style=border, box=box.ROUNDED, padding=(0, 1))
+    return Panel(Group(*lines), title=node_title(node), title_align="left", subtitle=sub,
+                 subtitle_align="right", height=MINI_H, width=width, border_style=border,
+                 box=box.ROUNDED, padding=(0, 1))
 
 
 def placeholder_panel(name, width, height, label="free slot"):
