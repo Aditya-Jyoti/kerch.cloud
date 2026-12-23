@@ -7,6 +7,7 @@ and any peer named in LAYOUT. Each node runs nodestat-agent on
 footer with their online state.
 """
 import json
+import re
 import subprocess
 import threading
 import time
@@ -38,8 +39,11 @@ LAYOUT = [
 ]
 PINNED = {name for row in LAYOUT for name in row if name}
 
-LABEL_W, VALUE_W = 6, 19
-ACCENT = "bold #5fd7ff"
+LABEL_W, VALUE_W = 5, 15
+LABEL = "#5fd7ff"
+SIDE_MIN = 74  # panels at least this wide put stats and services side by side
+STATS_W = 36
+INFRA = {"doco-cd", "beszel-agent", "traefik", "crowdsec"}
 
 
 # ---------------------------------------------------------------- formatting
@@ -91,10 +95,6 @@ def bar(pct, width, style=None):
     t = Text().append("━" * filled, style=style or level(pct))
     t.append("━" * (width - filled), style="grey23")
     return t
-
-
-def short_os(s):
-    return s.replace("GNU/Linux ", "").split(" (")[0]
 
 
 def temp_style(t, warn=70, hot=85):
@@ -202,62 +202,57 @@ class State:
 
 # ---------------------------------------------------------------- node stats
 
-def stat_row(label, b, value, vstyle=""):
-    t = Text().append(f"{label:<{LABEL_W}}", style=ACCENT)
-    t.append_text(b)
-    v = value if isinstance(value, Text) else Text(value, style=vstyle)
-    t.append(" " * max(2, VALUE_W + 2 - len(v.plain)))
-    t.append_text(v)
-    return t
+def stat_row(label, pct, value, width, style=None):
+    """LABEL ━━━━━━━━━━━━  value, exactly `width` cells."""
+    v = value if isinstance(value, Text) else Text(value, style=style or level(pct))
+    bw = max(4, width - LABEL_W - VALUE_W - 1)
+    t = Text().append(f"{label:<{LABEL_W}}", style=LABEL)
+    t.append_text(bar(pct, bw, style))
+    t.append(" " * max(1, width - LABEL_W - bw - len(v.plain)))
+    return t.append_text(v)
+
+
+def mount_label(mount):
+    return "DISK" if mount == "/" else mount.rstrip("/").rsplit("/", 1)[-1].upper()[:LABEL_W - 1]
 
 
 def node_lines(node, inner):
-    """Stat lines (one renderable per line) shown above a node's containers."""
+    """Stat lines shown for a node, each exactly `inner` cells wide or less."""
     if not node.online:
         return [Text("offline on the tailnet", style="bold red")]
     d = node.data
     if d is None:
         return [Text(f"no stats from :{PORT}: {node.err}"[:inner], style="bold red")]
-    bw = max(6, inner - LABEL_W - VALUE_W - 2)
     lines = []
     if not node.up:
         lines.append(Text(f"stale {time.time() - node.ok_at:.0f}s: {node.err}"[:inner], style="bold red"))
 
-    meta = Text(f"{short_os(d.get('os', ''))} · {d.get('kernel', '').split('-')[0]} · {d.get('cpus')} cpu",
-                style="grey62")
-    if node.rtt is not None and not node.is_self:
-        meta.append(f" · {node.rtt:.0f}ms", style="grey62")
     up = f"up {duration(d.get('uptime', 0))}"
+    meta = Text(f"{d.get('cpus')} cpu", style="grey58")
+    if node.rtt is not None and not node.is_self:
+        meta.append(f" · {node.rtt:.0f}ms", style="grey58")
     meta.truncate(max(0, inner - len(up) - 2))
     meta.append(" " * (inner - len(meta.plain) - len(up)))
-    meta.append(up, style="bold white")
+    meta.append(up, style="grey85")
     lines.append(meta)
 
-    def peak(hist):
-        p = max(hist, default=0)
-        return Text().append(" ↑", style="grey42").append(f"{p:.0f}%", style=level(p))
-
     cpu = d.get("cpu", 0.0)
-    temp = d.get("temp")
     v = Text()
-    if temp is not None:
-        v.append(f"{temp:.0f}°C ", style=temp_style(temp))
-    v.append(f"{cpu:.1f}%", style=level(cpu)).append_text(peak(node.cpu_hist))
-    lines.append(stat_row("CPU", bar(cpu, bw), v))
+    if d.get("temp") is not None:
+        v.append(f"{d['temp']:.0f}°C  ", style=temp_style(d["temp"]))
+    v.append(f"{cpu:3.0f}%", style=level(cpu))
+    lines.append(stat_row("CPU", cpu, v, inner))
 
     m = d.get("mem", {})
     mp = 100 * m.get("used", 0) / max(1, m.get("total", 1))
-    v = Text(f"{human(m.get('used'))} / {human(m.get('total'))}", style=level(mp)).append_text(peak(node.mem_hist))
-    lines.append(stat_row("RAM", bar(mp, bw), v))
+    lines.append(stat_row("RAM", mp, f"{human(m.get('used'))} / {human(m.get('total'))}", inner))
     if m.get("swap_used"):
         sp = 100 * m["swap_used"] / m["swap_total"]
-        lines.append(stat_row("SWAP", bar(sp, bw), f"{human(m['swap_used'])} / {human(m['swap_total'])}", level(sp)))
+        lines.append(stat_row("SWAP", sp, f"{human(m['swap_used'])} / {human(m['swap_total'])}", inner))
 
     for fs in d.get("fs", [])[:3]:
         fp = 100 * fs["used"] / max(1, fs["total"])
-        mnt = fs["mount"] if len(fs["mount"]) <= LABEL_W - 1 else "…" + fs["mount"][-(LABEL_W - 2):]
-        lines.append(stat_row("DISK" if mnt == "/" else mnt, bar(fp, bw),
-                              f"{human(fs['used'])} / {human(fs['total'])}", level(fp)))
+        lines.append(stat_row(mount_label(fs["mount"]), fp, f"{human(fs['used'])} / {human(fs['total'])}", inner))
 
     for g in (d.get("gpu") or [])[:1]:
         if "error" in g:
@@ -266,20 +261,20 @@ def node_lines(node, inner):
         util = g.get("util") or 0.0
         gv = Text()
         if g.get("temp") is not None:
-            gv.append(f"{g['temp']:.0f}°C ", style=temp_style(g["temp"], 75))
-        if g.get("power") is not None:
-            gv.append(f"{g['power']:.0f}W ", style="grey62")
-        gv.append(f"{util:5.1f}%", style=level(util))
-        lines.append(stat_row("GPU", bar(util, bw), gv))
+            gv.append(f"{g['temp']:.0f}°C  ", style=temp_style(g["temp"], 75))
+        gv.append(f"{util:3.0f}%", style=level(util))
+        lines.append(stat_row("GPU", util, gv, inner))
         vp = 100 * g["mem_used"] / max(1, g["mem_total"])
-        lines.append(stat_row("VRAM", bar(vp, bw), f"{human(g['mem_used'])} / {human(g['mem_total'])}", level(vp)))
+        lines.append(stat_row("VRAM", vp, f"{human(g['mem_used'])} / {human(g['mem_total'])}", inner))
 
     bat = d.get("battery")
     if bat:
         bp = bat.get("percent") or 0
         st = bat.get("status", "?")
         style = "bold red" if bp < 20 else ("yellow" if bp < 50 or st == "Discharging" else "green")
-        lines.append(stat_row("BAT", bar(bp, bw, style), f"{st[:11]} {bp}%", style))
+        label = {"Full": "full", "Charging": "charging", "Discharging": "on battery",
+                 "Not charging": "plugged"}.get(st, st.lower())
+        lines.append(stat_row("BAT", bp, Text(f"{label}  {bp:3d}%", style=style), inner, style))
 
     if d.get("error"):
         lines.append(Text(f"agent: {d['error']}"[:inner], style="red"))
@@ -289,123 +284,160 @@ def node_lines(node, inner):
 # ---------------------------------------------------------------- containers
 
 def container_rows(state):
-    rows = []
-    for node in state.ordered():
-        d = node.data
-        if not d or not d.get("containers"):
-            continue
-        for c in d["containers"]:
-            rows.append((node, c))
-    return rows
+    return [(n, c) for n in state.ordered() for c in (n.data or {}).get("containers") or []]
 
 
 def is_bad(c):
     return c["health"] == "unhealthy" or c["state"] in ("restarting", "dead")
 
 
-def short_status(st):
-    return st.replace("Up ", "up ").replace("About ", "~").replace(" seconds", "s") \
-        .replace(" minutes", "m").replace(" hours", "h").replace(" days", "d").replace(" weeks", "w") \
-        .replace("an hour", "1h").replace("a minute", "1m") \
-        .replace(" (healthy)", " ✓").replace("(health: starting)", "(starting)")
+def is_done(c):
+    """A one-shot job (migrate, init) that finished cleanly."""
+    return c["state"] == "exited" and c["status"].startswith("Exited (0)")
 
 
-def dot_for(c):
-    if is_bad(c):
-        return Text("●", style="bold red"), "red"
-    if c["state"] != "running":
-        return Text("○", style="grey62"), "grey62"
-    if c["health"] == "starting":
-        return Text("●", style="yellow"), ""
-    return Text("●", style="green"), ""
+def uptime_of(status):
+    m = re.match(r"Up (.+?)(?: \(|$)", status or "")
+    if not m:
+        return ""
+    s = m.group(1).lower()
+    if "less than" in s:
+        return "now"
+    s = s.replace("about ", "").replace("an ", "1 ").replace("a ", "1 ")
+    n, _, unit = s.partition(" ")
+    return f"{n}{unit[:1]}" if n.isdigit() else s
 
 
-def strip_prefix(name, prefixes):
-    """`name` without the first of `prefixes` it starts with (plus - or _), if anything is left."""
-    for p in prefixes:
-        for sep in ("-", "_"):
-            if p and name.startswith(p + sep) and len(name) > len(p) + 1:
-                return name[len(p) + 1:]
-    return name
+def problem_text(c):
+    if c["health"] == "unhealthy":
+        return "sick"
+    if c["state"] == "exited":
+        m = re.match(r"Exited \((\d+)\)", c["status"])
+        return f"exit {m.group(1)}" if m else "exited"
+    return {"restarting": "restart"}.get(c["state"], c["state"])[:6]
 
 
-def entries(node):
-    """Display rows for one node's containers, grouped by compose project, worst
-    first: ("group", project, members) / ("child", c, last) / ("single", c)."""
+class Service:
+    """One compose project (or a lone container) as a single dashboard row."""
+
+    def __init__(self, name, members):
+        self.name = name
+        self.members = [c for c in members if not (is_done(c) and len(members) > 1)]
+        self.sick = [c for c in self.members if is_bad(c) or c["state"] != "running"]
+        self.running = [c for c in self.members if c["state"] == "running"]
+        self.bad = any(is_bad(c) for c in self.members)
+        cpus = [c["cpu"] for c in self.running if c.get("cpu") is not None]
+        mems = [c["mem"] for c in self.running if c.get("mem") is not None]
+        self.cpu = sum(cpus) if cpus else None
+        self.mem = sum(mems) if mems else None
+        ups = [uptime_of(c["status"]) for c in self.running]
+        self.up = min(ups, key=lambda u: uptime_seconds(u)) if ups else ""
+
+    @property
+    def rank(self):
+        return 0 if self.bad else (1 if self.sick else 2)
+
+    def dot(self):
+        if self.bad:
+            return Text("●", style="bold red")
+        if not self.running:
+            return Text("○", style="grey50")
+        if self.sick:
+            return Text("●", style="yellow")
+        if any(c["health"] == "starting" for c in self.running):
+            return Text("●", style="yellow")
+        return Text("●", style="green")
+
+
+def uptime_seconds(u):
+    mult = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+    if u == "now":
+        return 0
+    try:
+        return int(u[:-1]) * mult.get(u[-1], 1)
+    except ValueError:
+        return 10 ** 9
+
+
+def services(node):
+    """(apps, infra) for a node, problems first, then by name."""
     groups = {}
     for c in (node.data or {}).get("containers") or []:
-        key = c.get("project") or "\0" + c["name"]
-        groups.setdefault(key, (c.get("project"), []))[1].append(c)
-    blocks = []
-    for project, members in groups.values():
-        members.sort(key=lambda c: c["name"])
-        if project and len(members) > 1:
-            block = [("group", project, members)]
-            block += [("child", c, i == len(members) - 1) for i, c in enumerate(members)]
-        else:
-            block = [("single", members[0])]
-        bad = any(is_bad(c) for c in members)
-        stopped = all(c["state"] != "running" for c in members)
-        rank = 0 if bad else (2 if stopped else 1)
-        blocks.append(((rank, project or members[0]["name"]), block))
-    return [b for _, b in sorted(blocks, key=lambda x: x[0])]
+        groups.setdefault(c.get("project") or c["name"], []).append(c)
+    svcs = sorted((Service(k, v) for k, v in groups.items()), key=lambda s: (s.rank, s.name))
+    return [s for s in svcs if s.name not in INFRA], [s for s in svcs if s.name in INFRA]
+
+
+def app_rows(svc):
+    """Table rows for one service: the service, then any member that is down."""
+    rows = [("svc", svc)]
+    if len(svc.members) > 1:
+        rows += [("sick", c, i == len(svc.sick) - 1) for i, c in enumerate(svc.sick)]
+    return rows
 
 
 def cpu_text(cpu):
     if cpu is None:
-        return Text("-", style="grey62")
-    return Text(f"{cpu:.1f}%", style=level(min(cpu, 100)))
+        return Text("-", style="grey42")
+    return Text(f"{cpu:.1f}%" if cpu < 10 else f"{cpu:.0f}%", style=level(min(cpu, 100)) if cpu >= 60 else "grey85")
 
 
-def container_table(rows, show_image):
-    t = Table(box=None, expand=True, padding=(0, 1), show_edge=False,
-              header_style=ACCENT, pad_edge=False, border_style="grey35")
+def app_table(rows):
+    t = Table(box=None, expand=True, padding=(0, 1), collapse_padding=True, show_edge=False,
+              pad_edge=False, header_style="grey50")
     t.add_column("", width=1, no_wrap=True)
-    t.add_column("CONTAINER", no_wrap=True, ratio=3, overflow="ellipsis")
-    t.add_column("CPU", justify="right", no_wrap=True, width=6)
-    t.add_column("MEM", justify="right", no_wrap=True, width=7)
-    t.add_column("STATUS", no_wrap=True, ratio=2, overflow="ellipsis")
-    if show_image:
-        t.add_column("IMAGE", no_wrap=True, ratio=3, overflow="ellipsis", style="grey58")
-
+    t.add_column("SERVICE", no_wrap=True, ratio=1, overflow="ellipsis")
+    t.add_column("CPU", justify="right", no_wrap=True, width=5)
+    t.add_column("MEM", justify="right", no_wrap=True, width=6)
+    t.add_column("UP", justify="right", no_wrap=True, width=6)
     for row in rows:
-        kind = row[0]
-        if kind == "group":
-            members = row[2]
-            worst = next((c for c in members if is_bad(c)), None) or \
-                next((c for c in members if c["state"] != "running"), None) or members[0]
-            dot, style = dot_for(worst)
-            run = sum(1 for c in members if c["state"] == "running")
-            cpus = [c["cpu"] for c in members if c.get("cpu") is not None]
-            mems = [c["mem"] for c in members if c.get("mem") is not None]
-            bad = sum(1 for c in members if is_bad(c))
-            status = Text(f"{run}/{len(members)} up", style="red" if bad else ("yellow" if run < len(members) else "white"))
-            if bad:
-                status.append(f" · {bad} unhealthy", style="bold red")
-            cells = [dot, Text(row[1], style="bold " + (style or "white")),
-                     cpu_text(sum(cpus) if cpus else None),
-                     Text(human(sum(mems)) if mems else "-", style="bold white"),
-                     status] + ([Text("compose", style="grey58")] if show_image else [])
+        if row[0] == "svc":
+            s = row[1]
+            name = Text(s.name, style="bold red" if s.bad else ("grey58" if not s.running else "grey93"))
+            if len(s.members) > 1:
+                name.append(f" ×{len(s.members)}", style="grey42")
+            if s.bad:
+                up = Text("sick", style="bold red")
+            elif not s.running:
+                up = Text(problem_text(s.members[0]), style="grey58")
+            else:
+                up = Text(s.up, style="grey62")
+            t.add_row(s.dot(), name, cpu_text(s.cpu), Text(human(s.mem) if s.mem else "-", style="grey85"), up)
         else:
             c = row[1]
-            dot, style = dot_for(c)
-            if kind == "child":
-                proj = c.get("project") or ""
-                name = c.get("service") or strip_prefix(c["name"], [proj])
-                label = Text().append("└─ " if row[2] else "├─ ", style="grey42").append(name, style=style or "grey93")
-            else:
-                label = Text(c["name"], style="bold " + (style or "white"))
-            cells = [dot, label, cpu_text(c.get("cpu")),
-                     Text(human(c.get("mem")) if c.get("mem") is not None else "-", style="grey85"),
-                     Text(short_status(c["status"]), style=style or "grey85")]
-            if show_image:
-                cells.append(c.get("image", "").split("@")[0])
-        t.add_row(*cells)
+            red = is_bad(c) or not c["status"].startswith("Exited (0)")
+            label = Text("└ " if row[2] else "├ ", style="grey35")
+            label.append(c.get("service") or c["name"], style="red" if red else "grey58")
+            t.add_row(Text(""), label, Text(""), Text(""), Text(problem_text(c), style="red" if red else "grey58"))
     return t
 
 
+def infra_lines(infra, width):
+    """Infra containers as `● name` chips, wrapped to `width`."""
+    if not infra:
+        return []
+    lines, cur = [], Text("infra ", style="grey42")
+    for s in infra:
+        dot = s.dot()
+        chip_len = 2 + len(s.name) + 2
+        if len(cur.plain) + chip_len > width and len(cur.plain) > 6:
+            lines.append(cur)
+            cur = Text("      ")
+        cur.append_text(dot).append(f" {s.name}  ", style="grey70" if s.running else "grey42")
+    lines.append(cur)
+    return lines
+
+
+def containers_need(node, width):
+    if not (node.data or {}).get("containers"):
+        return 1
+    apps, infra = services(node)
+    chips = infra_lines(infra, width)
+    return (1 + sum(len(app_rows(s)) for s in apps) if apps else 0) + (len(chips) + 1 if chips and apps else len(chips))
+
+
 def containers_body(node, room, width):
-    """Container table that fits in `room` lines, and how many were left out."""
+    """Services that fit in `room` lines, and how many services were left out."""
     cts = (node.data or {}).get("containers")
     if node.data is None:
         return Text("no data", style="grey50"), 0
@@ -413,74 +445,79 @@ def containers_body(node, room, width):
         return Text("docker not available", style="grey50"), 0
     if not cts:
         return Text("no containers", style="grey50"), 0
-    fit = max(1, room - 1)  # table header
-    blocks = entries(node)
-    # every project on one line first, then expand (problems first) while it fits
-    shown = []
-    for b in blocks:
-        sick = [r[1] for r in b[1:] if is_bad(r[1]) or r[1]["state"] != "running"]
-        shown.append(b[:1] + [("child", c, i == len(sick) - 1) for i, c in enumerate(sick)])
-    used = sum(len(b) for b in shown)
-    order = sorted(range(len(blocks)), key=lambda i: len(shown[i]) == 1)
-    for i in order:
-        more = len(blocks[i]) - len(shown[i])
-        if more and used + more <= fit:
-            shown[i] = blocks[i]
-            used += more
-    rows, counted = [], 0
-    for b in shown:
-        if len(rows) + len(b) > fit:
-            break
-        rows.extend(b)
-        counted += len(b[0][2]) if b[0][0] == "group" else 1
-    return container_table(rows, width >= 100), len(cts) - counted
-
-
-def container_need(node):
-    if not node.data or not node.data.get("containers"):
-        return 1
-    return 1 + len(entries(node))
+    apps, infra = services(node)
+    chips = infra_lines(infra, width)
+    if len(chips) > max(0, room - 3):
+        chips = chips[:max(0, room - 3)]
+    fit = max(1, room - 1 - (len(chips) + 1 if chips else 0))
+    rows, hidden = [], 0
+    for s in apps:
+        r = app_rows(s)
+        if len(rows) + len(r) <= fit:
+            rows += r
+        else:
+            hidden += 1
+    parts = [app_table(rows)] if apps else []
+    if chips:
+        parts += ([Text("")] if apps else []) + chips
+    return Group(*parts), hidden
 
 
 # ---------------------------------------------------------------- panels
 
+def side_by_side(width):
+    return width - 4 >= SIDE_MIN
+
+
 def node_panel(node, width, height, stat_rows):
     inner = width - 4
-    lines = node_lines(node, inner)
-    lines += [Text("")] * max(0, stat_rows - len(lines))
-    room = height - 2 - stat_rows - 1
-    body, hidden = containers_body(node, room, width)
+    room = height - 2
+    if side_by_side(width):
+        sw = STATS_W
+        cw = inner - sw - 3
+        body, hidden = containers_body(node, room, cw)
+        g = Table.grid(padding=0, expand=True)
+        g.add_column(width=sw)
+        g.add_column(width=3)
+        g.add_column(width=cw)
+        sep = Text("\n".join([" │ "] * room), style="grey23")
+        g.add_row(Group(*node_lines(node, sw)), sep, body)
+        content = g
+    else:
+        lines = node_lines(node, inner)
+        lines += [Text("")] * max(0, stat_rows - len(lines))
+        body, hidden = containers_body(node, room - stat_rows - 1, inner)
+        content = Group(*lines, Rule(style="grey23"), body)
 
     cts = (node.data or {}).get("containers") or []
-    run = sum(1 for c in cts if c["state"] == "running")
-    bad = sum(1 for c in cts if is_bad(c))
+    live = [c for c in cts if not is_done(c)]
+    run = sum(1 for c in live if c["state"] == "running")
+    bad = sum(1 for c in live if is_bad(c))
     alive = node.up and node.online
     title = Text(" ")
     title.append("● " if alive else "○ ", style="bold green" if alive else "bold red")
     title.append(node.name.upper(), style="bold white")
     if node.is_self:
-        title.append("  this", style="grey50")
+        title.append(" · here", style="grey50")
     title.append(" ")
     sub = Text(" ")
-    if cts:
-        sub.append(f"{run}/{len(cts)} running", style="grey70")
+    if live:
+        sub.append(f"{run}/{len(live)} up", style="grey58" if run == len(live) else "yellow")
     if bad:
-        sub.append(f" · {bad} need attention", style="bold red")
+        sub.append(f" · {bad} unhealthy", style="bold red")
     if hidden > 0:
-        sub.append(f" · {hidden} not shown", style="yellow")
+        sub.append(f" · {hidden} more", style="yellow")
     sub.append(" ")
 
-    border = "grey42" if alive else "red"
-    if bad:
-        border = "red"
-    return Panel(Group(*lines, Rule(style="grey27"), body), title=title, title_align="left",
+    border = "red" if bad or not alive else "grey35"
+    return Panel(content, title=title, title_align="left",
                  subtitle=sub if len(sub.plain) > 2 else None, subtitle_align="right",
                  height=height, width=width, border_style=border, box=box.ROUNDED, padding=(0, 1))
 
 
 def placeholder_panel(name, width, height):
     if name is None:
-        body, title, border = Text("free slot", style="grey35"), None, "grey23"
+        body, title, border = Text("free slot", style="grey30"), None, "grey19"
     else:
         body = Text("not on the tailnet", style="grey50")
         title = Text(" ").append("○ ", style="bold red").append(name.upper(), style="bold grey70").append(" ")
@@ -494,14 +531,14 @@ def placeholder_panel(name, width, height):
 def header(state, width):
     nodes = list(state.nodes.values())
     up = sum(1 for n in nodes if n.up and n.online)
-    rows = container_rows(state)
-    running = sum(1 for _, c in rows if c["state"] == "running")
-    bad = sum(1 for _, c in rows if is_bad(c))
+    rows = [c for _, c in container_rows(state) if not is_done(c)]
+    running = sum(1 for c in rows if c["state"] == "running")
+    bad = sum(1 for c in rows if is_bad(c))
     left = Text().append(" KERCH ", style="bold black on #5fd7ff")
     left.append(f"  nodes {up}/{len(nodes)} up", style="bold green" if up == len(nodes) else "bold red")
-    left.append(f"   containers {running} running", style="grey85")
+    left.append(f"   containers {running}/{len(rows)} up", style="grey85")
     if bad:
-        left.append(f"   {bad} need attention", style="bold red")
+        left.append(f"   {bad} unhealthy", style="bold red")
     right = datetime.now().strftime("%a %d %b  %H:%M:%S ")
     pad = width - len(left.plain) - len(right)
     left.append(" " * max(1, pad))
@@ -552,11 +589,19 @@ def render(state, console):
     stat_rows, bases, wants = [], [], []
     for row, ws in zip(grid, widths):
         nodes = [(c, cw) for c, cw in zip(row, ws) if isinstance(c, Node)]
-        sr = max([len(node_lines(c, cw - 4)) for c, cw in nodes] + [1])
-        need = max([container_need(c) for c, _ in nodes] + [1])
+        stacked = [(c, cw) for c, cw in nodes if not side_by_side(cw)]
+        sr = max([len(node_lines(c, cw - 4)) for c, cw in stacked] + [1])
+        need, base = 4, 4
+        for c, cw in nodes:
+            if side_by_side(cw):
+                base = max(base, len(node_lines(c, STATS_W)))
+                need = max(need, base, containers_need(c, cw - 4 - STATS_W - 3))
+            else:
+                base = max(base, sr + 1 + 3)
+                need = max(need, sr + 1 + containers_need(c, cw - 4))
         stat_rows.append(sr)
-        bases.append(2 + sr + 1 + 3)
-        wants.append(max(0, need - 3))
+        bases.append(2 + base)
+        wants.append(max(0, need - base))
 
     avail = h - TOP_MARGIN - 2
     heights = split_heights(avail, bases, wants)
