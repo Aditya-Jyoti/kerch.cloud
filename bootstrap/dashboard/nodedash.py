@@ -463,9 +463,11 @@ def compact_body(node, room, width):
     if not cts:
         return Text("docker not available" if cts is None else "no containers", style="grey50"), 0
     lines = compact_lines(node, width)
-    if len(lines) <= room:
-        return Group(*lines), 0
-    return Group(*lines[:room]), len(lines) - room
+    chips = infra_lines(services(node)[1], width)
+    apps = lines[:len(lines) - len(chips)]
+    fit = max(0, room - len(chips))
+    pad = [Text("")] * max(0, fit - len(apps))
+    return Group(*apps[:fit], *pad, *chips[:room]), max(0, len(apps) - fit)
 
 
 def containers_need(node, width):
@@ -498,7 +500,8 @@ def containers_body(node, room, width):
         else:
             hidden += 1
     parts = [app_table(rows)] if apps else []
-    return Group(*parts, *chips), hidden
+    pad = [Text("")] * max(0, room - (1 + len(rows) if apps else 0) - len(chips))
+    return Group(*parts, *pad, *chips), hidden
 
 
 # ---------------------------------------------------------------- panels
