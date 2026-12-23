@@ -33,16 +33,17 @@ PEAK_WINDOW = 600  # seconds of history used for the peak values
 
 # Screen grid, top to bottom. None is a free slot: the first discovered node not
 # named here goes into it.
+MINI = "@mini"  # cell holding the small nodes (tagged MINI_TAGS), stacked
+COLS = 3
 LAYOUT = [
     ["blackveil", "crowclub", None],
-    ["dregs", "slat"],
+    ["dregs", "slat", MINI],
 ]
-PINNED = {name for row in LAYOUT for name in row if name}
+PINNED = {name for row in LAYOUT for name in row if name and name != MINI}
+MINI_TAGS = {"tag:proxy", "tag:vpn"}
 
 LABEL_W, VALUE_W = 5, 15
 LABEL = "#5fd7ff"
-SIDE_MIN = 74  # panels at least this wide put stats and services side by side
-STATS_W = 36
 INFRA = {"doco-cd", "beszel-agent", "traefik", "crowdsec"}
 
 
@@ -104,8 +105,9 @@ def temp_style(t, warn=70, hot=85):
 # ---------------------------------------------------------------- data
 
 class Node:
-    def __init__(self, name, ip, is_self, online=True):
+    def __init__(self, name, ip, is_self, online=True, tags=()):
         self.name, self.ip, self.is_self, self.online = name, ip, is_self, online
+        self.mini = bool(MINI_TAGS & set(tags))
         self.data = None
         self.ok_at = 0.0
         self.err = "connecting"
@@ -155,21 +157,21 @@ class State:
         found, others = [], []
         me = st.get("Self") or {}
         if me.get("TailscaleIPs"):
-            found.append((ts_name(me), me["TailscaleIPs"][0], True, True))
+            found.append((ts_name(me), me["TailscaleIPs"][0], True, True, me.get("Tags") or []))
         for p in (st.get("Peer") or {}).values():
             if not p.get("TailscaleIPs"):
                 continue
             name, online = ts_name(p), bool(p.get("Online"))
             if p.get("Tags") or name in PINNED:
-                found.append((name, p["TailscaleIPs"][0], False, online))
+                found.append((name, p["TailscaleIPs"][0], False, online, p.get("Tags") or []))
             else:
                 others.append((name, online, p.get("OS", "")))
-        for name, ip, is_self, online in found:
+        for name, ip, is_self, online, tags in found:
             n = self.nodes.get(name)
             if n is None:
-                self.nodes[name] = Node(name, ip, is_self, online)
+                self.nodes[name] = Node(name, ip, is_self, online, tags)
             else:
-                n.ip, n.online = ip, online
+                n.ip, n.online, n.mini = ip, online, bool(MINI_TAGS & set(tags))
         self.others = sorted(others)
 
     def discover_loop(self):
@@ -183,20 +185,25 @@ class State:
 
     def grid(self):
         """LAYOUT with names resolved to Nodes. A pinned name not on the tailnet
-        stays a string; free slots take unpinned nodes, extra ones get new rows."""
-        extra = [n for n in self.ordered() if n.name not in PINNED]
+        stays a string; MINI becomes the list of small nodes; free slots take
+        other unpinned nodes, extra ones get new rows."""
+        rest = [n for n in self.ordered() if n.name not in PINNED]
+        minis = [n for n in rest if n.mini]
+        extra = [n for n in rest if not n.mini]
         rows = []
         for row in LAYOUT:
             cells = []
             for name in row:
                 if name is None:
                     cells.append(extra.pop(0) if extra else None)
+                elif name == MINI:
+                    cells.append(minis)
                 else:
                     cells.append(self.nodes.get(name, name))
             rows.append(cells)
         while extra:
-            rows.append(extra[:3])
-            extra = extra[3:]
+            rows.append((extra[:COLS] + [None] * COLS)[:COLS])
+            extra = extra[COLS:]
         return rows
 
 
@@ -216,8 +223,9 @@ def mount_label(mount):
     return "DISK" if mount == "/" else mount.rstrip("/").rsplit("/", 1)[-1].upper()[:LABEL_W - 1]
 
 
-def node_lines(node, inner):
-    """Stat lines shown for a node, each exactly `inner` cells wide or less."""
+def node_lines(node, inner, mini=False):
+    """Stat lines shown for a node, each `inner` cells wide or less. `mini`
+    keeps only cpu, ram and the root disk."""
     if not node.online:
         return [Text("offline on the tailnet", style="bold red")]
     d = node.data
@@ -246,15 +254,15 @@ def node_lines(node, inner):
     m = d.get("mem", {})
     mp = 100 * m.get("used", 0) / max(1, m.get("total", 1))
     lines.append(stat_row("RAM", mp, f"{human(m.get('used'))} / {human(m.get('total'))}", inner))
-    if m.get("swap_used"):
+    if m.get("swap_used") and not mini:
         sp = 100 * m["swap_used"] / m["swap_total"]
         lines.append(stat_row("SWAP", sp, f"{human(m['swap_used'])} / {human(m['swap_total'])}", inner))
 
-    for fs in d.get("fs", [])[:3]:
+    for fs in d.get("fs", [])[:1 if mini else 3]:
         fp = 100 * fs["used"] / max(1, fs["total"])
         lines.append(stat_row(mount_label(fs["mount"]), fp, f"{human(fs['used'])} / {human(fs['total'])}", inner))
 
-    for g in (d.get("gpu") or [])[:1]:
+    for g in (d.get("gpu") or [])[:0 if mini else 1]:
         if "error" in g:
             lines.append(Text(f"nvidia-smi: {g['error']}"[:inner], style="red"))
             continue
@@ -268,7 +276,7 @@ def node_lines(node, inner):
         lines.append(stat_row("VRAM", vp, f"{human(g['mem_used'])} / {human(g['mem_total'])}", inner))
 
     bat = d.get("battery")
-    if bat:
+    if bat and not mini:
         bp = bat.get("percent") or 0
         st = bat.get("status", "?")
         style = "bold red" if bp < 20 else ("yellow" if bp < 50 or st == "Discharging" else "green")
@@ -395,7 +403,7 @@ def app_table(rows):
             s = row[1]
             name = Text(s.name, style="bold red" if s.bad else ("grey58" if not s.running else "grey93"))
             if len(s.members) > 1:
-                name.append(f" ×{len(s.members)}", style="grey42")
+                name.append(f" ×{len(s.members)}", style="#5fd7ff")
             if s.bad:
                 up = Text("sick", style="bold red")
             elif not s.running:
@@ -465,41 +473,20 @@ def containers_body(node, room, width):
 
 # ---------------------------------------------------------------- panels
 
-def side_by_side(width):
-    return width - 4 >= SIDE_MIN
-
-
-def node_panel(node, width, height, stat_rows):
-    inner = width - 4
-    room = height - 2
-    if side_by_side(width):
-        sw = STATS_W
-        cw = inner - sw - 3
-        body, hidden = containers_body(node, room, cw)
-        g = Table.grid(padding=0, expand=True)
-        g.add_column(width=sw)
-        g.add_column(width=3)
-        g.add_column(width=cw)
-        sep = Text("\n".join([" │ "] * room), style="grey23")
-        g.add_row(Group(*node_lines(node, sw)), sep, body)
-        content = g
-    else:
-        lines = node_lines(node, inner)
-        lines += [Text("")] * max(0, stat_rows - len(lines))
-        body, hidden = containers_body(node, room - stat_rows - 1, inner)
-        content = Group(*lines, Rule(style="grey23"), body)
-
-    cts = (node.data or {}).get("containers") or []
-    live = [c for c in cts if not is_done(c)]
-    run = sum(1 for c in live if c["state"] == "running")
-    bad = sum(1 for c in live if is_bad(c))
+def node_title(node):
     alive = node.up and node.online
     title = Text(" ")
     title.append("● " if alive else "○ ", style="bold green" if alive else "bold red")
     title.append(node.name.upper(), style="bold white")
     if node.is_self:
         title.append(" · here", style="grey50")
-    title.append(" ")
+    return title.append(" ")
+
+
+def node_sub(node, hidden=0):
+    live = [c for c in (node.data or {}).get("containers") or [] if not is_done(c)]
+    run = sum(1 for c in live if c["state"] == "running")
+    bad = sum(1 for c in live if is_bad(c))
     sub = Text(" ")
     if live:
         sub.append(f"{run}/{len(live)} up", style="grey58" if run == len(live) else "yellow")
@@ -508,16 +495,42 @@ def node_panel(node, width, height, stat_rows):
     if hidden > 0:
         sub.append(f" · {hidden} more", style="yellow")
     sub.append(" ")
+    border = "red" if bad or not (node.up and node.online) else "grey35"
+    return (sub if len(sub.plain) > 2 else None), border
 
-    border = "red" if bad or not alive else "grey35"
-    return Panel(content, title=title, title_align="left",
-                 subtitle=sub if len(sub.plain) > 2 else None, subtitle_align="right",
+
+def node_panel(node, width, height, stat_rows):
+    inner = width - 4
+    lines = node_lines(node, inner)
+    lines += [Text("")] * max(0, stat_rows - len(lines))
+    body, hidden = containers_body(node, height - 2 - stat_rows - 1, inner)
+    sub, border = node_sub(node, hidden)
+    return Panel(Group(*lines, Rule(style="grey23"), body), title=node_title(node), title_align="left",
+                 subtitle=sub, subtitle_align="right",
                  height=height, width=width, border_style=border, box=box.ROUNDED, padding=(0, 1))
 
 
-def placeholder_panel(name, width, height):
+MINI_H = 2 + 4  # border + meta, cpu, ram, disk
+
+
+def mini_cell(nodes, width, height):
+    if not nodes:
+        return placeholder_panel(None, width, height, "proxy slot")
+    hs = [height // len(nodes)] * len(nodes)
+    hs[-1] += height - sum(hs)
+    panels = []
+    for n, h in zip(nodes, hs):
+        lines = node_lines(n, width - 4, mini=True)[:max(1, h - 2)]
+        sub, border = node_sub(n)
+        panels.append(Panel(Group(*lines), title=node_title(n), title_align="left", subtitle=sub,
+                            subtitle_align="right", height=h, width=width, border_style=border,
+                            box=box.ROUNDED, padding=(0, 1)))
+    return Group(*panels)
+
+
+def placeholder_panel(name, width, height, label="free slot"):
     if name is None:
-        body, title, border = Text("free slot", style="grey30"), None, "grey19"
+        body, title, border = Text(label, style="grey30"), None, "grey19"
     else:
         body = Text("not on the tailnet", style="grey50")
         title = Text(" ").append("○ ", style="bold red").append(name.upper(), style="bold grey70").append(" ")
@@ -579,26 +592,17 @@ def split_heights(total, bases, wants):
 def render(state, console):
     w, h = console.size
     grid = state.grid()
-    widths = []
-    for row in grid:
-        n = len(row)
-        ws = [w // n] * n
-        ws[-1] += w - sum(ws)
-        widths.append(ws)
+    ws = [w // COLS] * COLS
+    ws[-1] += w - sum(ws)
 
     stat_rows, bases, wants = [], [], []
-    for row, ws in zip(grid, widths):
+    for row in grid:
         nodes = [(c, cw) for c, cw in zip(row, ws) if isinstance(c, Node)]
-        stacked = [(c, cw) for c, cw in nodes if not side_by_side(cw)]
-        sr = max([len(node_lines(c, cw - 4)) for c, cw in stacked] + [1])
-        need, base = 4, 4
-        for c, cw in nodes:
-            if side_by_side(cw):
-                base = max(base, len(node_lines(c, STATS_W)))
-                need = max(need, base, containers_need(c, cw - 4 - STATS_W - 3))
-            else:
-                base = max(base, sr + 1 + 3)
-                need = max(need, sr + 1 + containers_need(c, cw - 4))
+        minis = next((c for c in row if isinstance(c, list)), [])
+        sr = max([len(node_lines(c, cw - 4)) for c, cw in nodes] + [1])
+        need = max([sr + 1 + containers_need(c, cw - 4) for c, cw in nodes] + [0])
+        base = sr + 1 + 3 if nodes else 0
+        base = max(base, len(minis) * MINI_H - 2, 4)
         stat_rows.append(sr)
         bases.append(2 + base)
         wants.append(max(0, need - base))
@@ -607,12 +611,19 @@ def render(state, console):
     heights = split_heights(avail, bases, wants)
 
     parts = [Text("")] * TOP_MARGIN + [header(state, w)]
-    for row, ws, sr, rh in zip(grid, widths, stat_rows, heights):
+    for row, sr, rh in zip(grid, stat_rows, heights):
         g = Table.grid(padding=0)
         for cw in ws:
             g.add_column(width=cw)
-        g.add_row(*[node_panel(c, cw, rh, sr) if isinstance(c, Node) else placeholder_panel(c, cw, rh)
-                    for c, cw in zip(row, ws)])
+        cells = []
+        for c, cw in zip(row, ws):
+            if isinstance(c, Node):
+                cells.append(node_panel(c, cw, rh, sr))
+            elif isinstance(c, list):
+                cells.append(mini_cell(c, cw, rh))
+            else:
+                cells.append(placeholder_panel(c, cw, rh))
+        g.add_row(*cells)
         parts.append(g)
     parts.append(footer(state, w))
     return Group(*parts)
